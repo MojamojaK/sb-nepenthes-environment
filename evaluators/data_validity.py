@@ -18,7 +18,12 @@ def task(data):
         if not isinstance(mapper, dict):
             continue
         for v, entry in mapper.items():
+            # Only {type: {version: {alias: device}}} trees hold devices (meters, plugs)
+            if not isinstance(entry, dict):
+                continue
             for alias, device_data in entry.items():
+                if not isinstance(device_data, dict):
+                    continue
                 validity = _is_valid(current_datetime, device_data)
                 if not validity:
                     logger.warning("Device %s/%s/%s is INVALID (last seen: %s)", device_type, v, alias, device_data.get("Datetime", "never"))

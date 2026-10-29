@@ -4,9 +4,12 @@ uv_aliases = ["N. UV"]
 extfan_aliases = ["N. ExtFan"]
 pump_alias = "N. Pump"
 air_meter_aliases = ["N. Meter 1", "N. Meter 2"]
+# Room outside the enclosure. Reporting and the backup-mode room check only:
+# it never counts towards the heartbeat or the enclosure temperature logic.
+room_meter_alias = "Nepenthes Room"
 fogger_alias = "N. Fogger"
 
 allowed_names = set(
     air_meter_aliases + cooler_aliases + heater_aliases + extfan_aliases
-    + [fogger_alias, pump_alias]
+    + [fogger_alias, pump_alias, room_meter_alias]
 )

@@ -250,6 +250,23 @@ class JackeryClient:
         return bool(status) and status["Raw"].get(prop) == (1 if on else 0)
 
 
+def advertisement_from_scan_entry(dev):
+    '''Decode a bluepy ScanEntry. @return : advertisement dict with AddrType, or None'''
+    mfr = svc = None
+    # Only these two AD types are hex; bluepy returns names etc. as text
+    for adtype, _desc, value in dev.getScanData():
+        if adtype == 0xFF:
+            mfr = bytes.fromhex(value)
+        elif adtype == 0x16 and value[:4].lower() == "eebd":
+            svc = bytes.fromhex(value[4:])
+    if not (mfr and svc):
+        return None
+    adv = parse_advertisement(mfr, svc)
+    if adv:
+        adv["AddrType"] = dev.addrType
+    return adv
+
+
 def scan(timeout=10.0, iface=0):
     '''@return : list of (address, advertisement dict) for Jackery stations in range.
     The dict also carries AddrType ("public"/"random") for JackeryClient.
@@ -257,25 +274,32 @@ def scan(timeout=10.0, iface=0):
     from bluepy import btle
     found = {}
     for dev in btle.Scanner(iface).scan(timeout):
-        mfr = svc = None
-        # Only these two AD types are hex; bluepy returns names etc. as text
-        for adtype, _desc, value in dev.getScanData():
-            if adtype == 0xFF:
-                mfr = bytes.fromhex(value)
-            elif adtype == 0x16 and value[:4].lower() == "eebd":
-                svc = bytes.fromhex(value[4:])
-        if mfr and svc:
-            adv = parse_advertisement(mfr, svc)
-            if adv:
-                adv["AddrType"] = dev.addrType
-                found[dev.addr] = adv
+        adv = advertisement_from_scan_entry(dev)
+        if adv:
+            found[dev.addr] = adv
     return list(found.items())
+
+
+def read_status_json(address, addr_type, key):
+    '''One status read for the poller. @return : one-line JSON without Raw, or None'''
+    with JackeryClient(address, key, addr_type) as client:
+        status = client.status()
+    if not status:
+        return None
+    status = {k: v for k, v in status.items() if k != "Raw"}
+    return json.dumps(status, separators=(",", ":"), sort_keys=True)
 
 
 def main():
     logging.basicConfig(level=logging.DEBUG if "-v" in sys.argv else logging.INFO)
     args = [a for a in sys.argv[1:] if a != "-v"]
     usage = "python -m drivers.jackery [-v] scan | status | <ac|usb|car|dc|ups> <on|off>"
+    if args[:1] == ["read"] and len(args) == 3:
+        # Used by JackeryPoller: no scan, the key comes on stdin (not visible in ps)
+        line = read_status_json(args[1], args[2], bytes.fromhex(sys.stdin.read().strip()))
+        if line:
+            print(line)
+        sys.exit(0 if line else 1)
     if not args or (args[0] != "scan" and args[0] != "status" and args[0] not in CONTROLS):
         print(usage)
         sys.exit(1)

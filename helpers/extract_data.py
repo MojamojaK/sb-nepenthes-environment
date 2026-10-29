@@ -1,5 +1,13 @@
 
-from config.device_aliases import air_meter_aliases, fogger_alias, pump_alias, cooler_aliases, heater_aliases
+from config.device_aliases import air_meter_aliases, fogger_alias, pump_alias, cooler_aliases, heater_aliases,\
+    room_meter_alias
+
+def extract_room_temperature(data):
+    """Room temperature, or None when the room meter is missing, stale or flat."""
+    meter = data.get("meters", {}).get("v0", {}).get(room_meter_alias, {})
+    if meter.get("Valid", False) and "Temperature" in meter:
+        return meter["Temperature"]
+    return None
 
 def extract_current_humidity(humidities):
     if not humidities:

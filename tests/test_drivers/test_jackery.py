@@ -337,3 +337,36 @@ class TestMain:
     def test_control_needs_on_or_off(self):
         assert self.run(["ac"]) == 1
         assert self.run(["ac", "maybe"]) == 1
+
+
+class TestReadCommand:
+    def test_read_status_json_drops_raw(self, station):
+        line = jackery.read_status_json("aa:bb:cc:dd:ee:ff", "public", KEY)
+        status = json.loads(line)
+        assert status["Battery"] == 71 and "Raw" not in status
+        assert "\n" not in line
+
+    def test_read_status_json_none_without_reply(self, station):
+        peripheral, _, _ = station
+        peripheral.respond = lambda frame: []
+        assert jackery.read_status_json("aa:bb:cc:dd:ee:ff", "public", KEY) is None
+
+    def run_read(self, line):
+        with patch("sys.argv", ["jackery.py", "read", "aa:bb:cc:dd:ee:ff", "random"]), \
+                patch("sys.stdin") as stdin, \
+                patch.object(jackery, "read_status_json", return_value=line) as read, \
+                patch.object(jackery, "scan") as scan:
+            stdin.read.return_value = KEY.hex() + "\n"
+            with pytest.raises(SystemExit) as exc:
+                jackery.main()
+        scan.assert_not_called()
+        read.assert_called_once_with("aa:bb:cc:dd:ee:ff", "random", KEY)
+        return exc.value.code
+
+    def test_read_cli_prints_line(self, capsys):
+        assert self.run_read('{"Battery":71}') == 0
+        assert capsys.readouterr().out == '{"Battery":71}\n'
+
+    def test_read_cli_fails_without_reply(self, capsys):
+        assert self.run_read(None) == 1
+        assert capsys.readouterr().out == ""

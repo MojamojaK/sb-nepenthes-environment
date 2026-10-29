@@ -255,3 +255,19 @@ class TestHandleDiscovery:
         ]
         delegate.handleDiscovery(dev, isNewDev=True, isNewData=False)
         callback.assert_not_called()
+
+
+class TestDiscoveryHook:
+    def test_on_discovery_sees_every_new_device(self, sample_config):
+        hook = MagicMock()
+        delegate = SwitchbotScanDelegate(sample_config, MagicMock(), on_discovery=hook)
+        dev = MagicMock(addr="aa:bb:cc:dd:ee:ff")
+        dev.getScanData.return_value = []
+        delegate.handleDiscovery(dev, isNewDev=True, isNewData=False)
+        hook.assert_called_once_with(dev)
+
+    def test_on_discovery_skipped_for_repeats(self, sample_config):
+        hook = MagicMock()
+        delegate = SwitchbotScanDelegate(sample_config, MagicMock(), on_discovery=hook)
+        delegate.handleDiscovery(MagicMock(), isNewDev=False, isNewData=False)
+        hook.assert_not_called()

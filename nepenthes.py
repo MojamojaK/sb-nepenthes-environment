@@ -8,6 +8,7 @@ import copy
 from helpers.deep_update import deep_update
 from helpers.logger import setup_logger, setup_data_logger
 from drivers.scanner import SwitchbotScanDelegate
+from drivers.jackery_poller import JackeryPoller
 from config.device_config_store import get_config, should_refresh, refresh_config, is_refresh_due
 from evaluators import data_validity as evaluate_data_validity
 from evaluators import power_outage as evaluate_power_outage
@@ -22,6 +23,7 @@ logger = setup_logger("nepenthes", debug_minutes=5)
 data_logger = setup_data_logger("nepenthes")
 
 _data = {}
+_jackery = JackeryPoller()
 
 
 def on_update(new_data):
@@ -30,7 +32,18 @@ def on_update(new_data):
 
 
 def _build_scanner(config):
-    return bluepy.btle.Scanner().withDelegate(SwitchbotScanDelegate(config, on_update))
+    return bluepy.btle.Scanner().withDelegate(SwitchbotScanDelegate(config, on_update, _jackery.on_discovery))
+
+
+def _poll_jackery():
+    # Between scans, so the read does not compete with scanning for the adapter.
+    # The Jackery is optional: nothing here may stop the control loop.
+    try:
+        update = _jackery.poll()
+        if update:
+            on_update(update)
+    except Exception as e:
+        logger.error("Unexpected error polling Jackery: %s", e)
 
 
 def _process(data):
@@ -59,6 +72,7 @@ def main():
             logger.warning("BLE disconnect error during scan: %s", e)
         except Exception as e:
             logger.error("Unexpected error during BLE scan: %s", e)
+        _poll_jackery()
 
         data = deep_update(device_config, copy.deepcopy(_data))
 

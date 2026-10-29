@@ -1,10 +1,13 @@
 import logging
 
+from config.device_aliases import room_meter_alias
+
 logger = logging.getLogger(__name__)
 
 def task(data):
     should_heartbeat = True
-    meters = data.get("meters", {}).get("v0", {})
+    # The room meter is for reporting only; it must not keep the heartbeat alive
+    meters = {alias: m for alias, m in data.get("meters", {}).get("v0", {}).items() if alias != room_meter_alias}
     plugs = data.get("plugs", {}).get("v0", {})
     # Meters fall back to the remaining valid meters, so only block when none are valid
     for alias, meter in meters.items():

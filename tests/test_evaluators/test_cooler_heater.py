@@ -371,6 +371,7 @@ class TestGetBackupCoolerDesiredState:
         assert result == {alias: alias == cooler_aliases[1] for alias in cooler_aliases}
 
 
+@patch("evaluators.cooler_heater.check_room_guard", return_value=True)
 @patch("evaluators.cooler_heater.check_cooler_frozen", return_value=False)
 @patch("evaluators.cooler_heater.rotate_primary_cooler")
 @patch("evaluators.cooler_heater.get_primary_cooler", return_value=cooler_aliases[0])
@@ -416,3 +417,28 @@ class TestEvaluateBackupMode:
     def test_normal_mode_unchanged(self, *_):
         result = evaluate_desired_cooler_states(datetime.datetime(2024, 1, 1, 3, 0), self._data(23.0, 22.0, backup=False))
         assert any(self._switches(result)[a] for a in cooler_aliases)
+
+    def test_room_guard_stops_cooling(self, mock_primary, mock_rotate, mock_frozen, mock_guard):
+        mock_guard.return_value = False
+        result = evaluate_desired_cooler_states(datetime.datetime(2024, 1, 1, 3, 0), self._data(22.0, 25.0))
+        s = self._switches(result)
+        assert not any(s[a] for a in cooler_aliases)
+        assert s["N. Pump"] is False
+
+    def test_room_guard_gets_room_temperature(self, mock_primary, mock_rotate, mock_frozen, mock_guard):
+        data = self._data(22.0, 25.0)
+        data["meters"]["v0"]["Nepenthes Room"] = {"Valid": True, "Temperature": 27.5}
+        evaluate_desired_cooler_states(datetime.datetime(2024, 1, 1, 3, 0), data)
+        assert mock_guard.call_args[0][1:] == (True, 27.5)
+
+    def test_flat_room_meter_passes_none(self, mock_primary, mock_rotate, mock_frozen, mock_guard):
+        data = self._data(22.0, 25.0)
+        data["meters"]["v0"]["Nepenthes Room"] = {"Valid": False, "Temperature": 27.5}
+        evaluate_desired_cooler_states(datetime.datetime(2024, 1, 1, 3, 0), data)
+        assert mock_guard.call_args[0][2] is None
+
+    def test_normal_mode_ignores_room_guard(self, mock_primary, mock_rotate, mock_frozen, mock_guard):
+        mock_guard.return_value = False
+        result = evaluate_desired_cooler_states(datetime.datetime(2024, 1, 1, 3, 0), self._data(23.0, 22.0, backup=False))
+        assert any(self._switches(result)[a] for a in cooler_aliases)
+        mock_guard.assert_not_called()

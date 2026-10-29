@@ -70,3 +70,16 @@ class TestDataValidity:
         }
         result = task(data)
         assert result["meters"]["v0"]["M1"]["Valid"] is True
+
+
+class TestNonDeviceEntries:
+    def test_skips_flat_dicts_like_jackery(self):
+        """Top-level dicts that are not {version: {alias: device}} must not crash."""
+        import datetime
+        data = {
+            "jackery": {"Battery": 100, "BatteryStatus": 0, "Datetime": datetime.datetime.now()},
+            "plugs": {"v0": {"P1": {"Datetime": datetime.datetime.now()}}},
+            "meters": {"v0": {"M1": "not-a-device"}},
+        }
+        result = task(data)
+        assert result == {"plugs": {"v0": {"P1": {"Valid": True}}}}

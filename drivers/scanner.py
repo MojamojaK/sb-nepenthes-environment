@@ -10,10 +10,11 @@ logger = logging.getLogger(__name__)
 #Broadcastデータ取得用デリゲート
 class SwitchbotScanDelegate(btle.DefaultDelegate):
     #コンストラクタ
-    def __init__(self, config, on_new_data):
+    def __init__(self, config, on_new_data, on_discovery=None):
         btle.DefaultDelegate.__init__(self)
         self.config = config
         self.on_new_data = on_new_data
+        self.on_discovery = on_discovery  # sees every device, e.g. the Jackery
         self.reader_mapper = {
                 "meters": {
                     "v0": self._decodeSensorData,
@@ -27,6 +28,8 @@ class SwitchbotScanDelegate(btle.DefaultDelegate):
     def handleDiscovery(self, dev, isNewDev, isNewData):
         if not isNewData and not isNewDev:
             return
+        if self.on_discovery:
+            self.on_discovery(dev)
         for device_type, mapper in self.reader_mapper.items():
             for mapper_version, decode_func in mapper.items():
                 for alias, entry in self.config[device_type][mapper_version].items():

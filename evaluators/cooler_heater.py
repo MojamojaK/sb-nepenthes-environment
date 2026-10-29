@@ -5,13 +5,14 @@ import logging
 from config.device_aliases import air_meter_aliases, cooler_aliases, pump_alias, heater_aliases,\
     extfan_aliases, uv_aliases
 from helpers.extract_data import extract_humidities, extract_temperatures, extract_pump_switch_state,\
-    extract_pump_element_switch_states, extract_current_humidity
+    extract_pump_element_switch_states, extract_current_humidity, extract_room_temperature
 from config.desired_states import desired_temperature, desired_min_humidity,\
     desired_temperature_map, COOLER_PRIMARY_THRESHOLD, COOLER_SECONDARY_THRESHOLD,\
     heater_active_diff_thresholds, ext_fan_diff_thresholds, COOLER_FREEZE_DETECTION_ENABLED,\
     BACKUP_COOLER_ON_TEMPERATURE, BACKUP_COOLER_OFF_TEMPERATURE
 from helpers.cooler_balance import get_primary_cooler, rotate_primary_cooler, DEFAULT_STATE_PATH
 from helpers.cooler_frozen import check_cooler_frozen
+from helpers.room_guard import check_room_guard
 
 logger = logging.getLogger(__name__)
 
@@ -149,6 +150,9 @@ def evaluate_desired_cooler_states(current_datetime: datetime.datetime, data):
     # Decide pump-safe Cooler and Heater state
     if data.get("backup_mode", False):
         cooler_prime_desired_state = get_backup_cooler_desired_state(max_temperature, pump_element_switch_states)
+        room_ok = check_room_guard(current_datetime, any(cooler_prime_desired_state.values()), extract_room_temperature(data))
+        if not room_ok:
+            cooler_prime_desired_state = { alias: False for alias in cooler_aliases }
         heater_prime_desired_state = { alias: False for alias in heater_aliases }
         logger.info("Backup mode: max temperature %.1f, coolers %s, heater/UV off", max_temperature, cooler_prime_desired_state)
     else:

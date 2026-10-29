@@ -115,3 +115,23 @@ class TestHeartbeatEvaluator:
         }
         result = task(data)
         assert result["should_heartbeat"] is False
+
+
+class TestHeartbeatRoomMeter:
+    PLUGS = {"v0": {"P1": {"Valid": True, "ToggleResult": True}}}
+
+    def test_room_meter_alone_does_not_keep_heartbeat(self):
+        data = {"meters": {"v0": {
+            "N. Meter 1": {"Valid": False},
+            "N. Meter 2": {"Valid": False},
+            "Nepenthes Room": {"Valid": True},
+        }}, "plugs": self.PLUGS}
+        assert task(data)["should_heartbeat"] is False
+
+    def test_flat_room_meter_does_not_block_heartbeat(self):
+        data = {"meters": {"v0": {
+            "N. Meter 1": {"Valid": True},
+            "N. Meter 2": {"Valid": True},
+            "Nepenthes Room": {"Valid": False},
+        }}, "plugs": self.PLUGS}
+        assert task(data)["should_heartbeat"] is True
