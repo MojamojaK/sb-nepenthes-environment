@@ -17,7 +17,12 @@ def task(data):
         if not isinstance(mapper, dict):
             continue
         for v, entry in mapper.items():
+            # Only {type: {version: {alias: device}}} trees hold devices (meters, plugs)
+            if not isinstance(entry, dict):
+                continue
             for alias, device_data in entry.items():
+                if not isinstance(device_data, dict):
+                    continue
                 overloaded = _is_overloaded(current_datetime, device_data)
                 if overloaded:
                     logger.warning("Device %s/%s/%s is OVERLOADED (code=0b)", device_type, v, alias)

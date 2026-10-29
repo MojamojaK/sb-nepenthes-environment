@@ -138,3 +138,18 @@ class TestEvaluatorPipeline:
         result = _evaluator_pipeline(full_data)
         assert result["plugs"]["v0"]["N. Pump"]["Valid"] is False
         assert result["should_heartbeat"] is False
+
+
+class TestPipelineWithJackery:
+    """A Jackery reading is a flat dict; no evaluator may choke on it."""
+
+    @pytest.mark.parametrize("status", [0, 2])
+    @patch("evaluators.cooler_heater.check_room_guard", return_value=True)
+    @patch("evaluators.cooler_heater.check_cooler_frozen", return_value=False)
+    def test_pipeline_runs_with_jackery_reading(self, mock_frozen, mock_guard, full_data, status):
+        full_data["jackery"] = {"Battery": 100, "BatteryStatus": status, "OutputPower": 294,
+                                "ACOutput": True, "Serial": "JE1000C24A12345",
+                                "Datetime": datetime.datetime.now()}
+        result = _evaluator_pipeline(full_data)
+        assert result["backup_mode"] is (status == 2)
+        assert result["jackery"]["Battery"] == 100
