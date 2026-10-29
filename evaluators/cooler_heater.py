@@ -8,7 +8,8 @@ from helpers.extract_data import extract_humidities, extract_temperatures, extra
     extract_pump_element_switch_states, extract_current_humidity
 from config.desired_states import desired_temperature, desired_min_humidity,\
     desired_temperature_map, COOLER_PRIMARY_THRESHOLD, COOLER_SECONDARY_THRESHOLD,\
-    heater_active_diff_thresholds, ext_fan_diff_thresholds, COOLER_FREEZE_DETECTION_ENABLED
+    heater_active_diff_thresholds, ext_fan_diff_thresholds, COOLER_FREEZE_DETECTION_ENABLED,\
+    BACKUP_COOLER_ON_TEMPERATURE, BACKUP_COOLER_OFF_TEMPERATURE
 from helpers.cooler_balance import get_primary_cooler, rotate_primary_cooler, DEFAULT_STATE_PATH
 from helpers.cooler_frozen import check_cooler_frozen
 
@@ -42,6 +43,25 @@ def get_balanced_cooler_desired_state(
         rotate_primary_cooler(state_path)
 
     return desired
+
+
+def get_backup_cooler_desired_state(
+    max_temperature: float,
+    current_switch_states: dict,
+    state_path: str = DEFAULT_STATE_PATH,
+) -> dict:
+    """Return desired cooler states for backup mode (power outage).
+
+    Only the primary cooler runs, from above BACKUP_COOLER_ON_TEMPERATURE until
+    the warmest meter is back at or below BACKUP_COOLER_OFF_TEMPERATURE.
+    """
+    was_cooling = any(current_switch_states.get(alias, False) for alias in cooler_aliases)
+    threshold = BACKUP_COOLER_OFF_TEMPERATURE if was_cooling else BACKUP_COOLER_ON_TEMPERATURE
+    is_cooling = max_temperature > threshold
+    primary = get_primary_cooler(state_path)
+    if was_cooling and not is_cooling:
+        rotate_primary_cooler(state_path)
+    return {alias: is_cooling and alias == primary for alias in cooler_aliases}
 
 
 def uv_time_based_on(alias: str, current_datetime: datetime.datetime):
@@ -127,8 +147,13 @@ def evaluate_desired_cooler_states(current_datetime: datetime.datetime, data):
     max_diff_temp = pre_max_diff_temp - (1.0 if ext_fan_is_on and pre_max_diff_temp <= COOLER_PRIMARY_THRESHOLD else 0.0)
 
     # Decide pump-safe Cooler and Heater state
-    cooler_prime_desired_state = get_balanced_cooler_desired_state(max_diff_temp, pump_element_switch_states)
-    heater_prime_desired_state = { alias: max_diff_temp >= heater_active_diff_thresholds[alias] or uv_time_based_on(alias, current_datetime) for alias in heater_aliases}
+    if data.get("backup_mode", False):
+        cooler_prime_desired_state = get_backup_cooler_desired_state(max_temperature, pump_element_switch_states)
+        heater_prime_desired_state = { alias: False for alias in heater_aliases }
+        logger.info("Backup mode: max temperature %.1f, coolers %s, heater/UV off", max_temperature, cooler_prime_desired_state)
+    else:
+        cooler_prime_desired_state = get_balanced_cooler_desired_state(max_diff_temp, pump_element_switch_states)
+        heater_prime_desired_state = { alias: max_diff_temp >= heater_active_diff_thresholds[alias] or uv_time_based_on(alias, current_datetime) for alias in heater_aliases}
 
     # Override Disable Heater when Ext Fan is on
     if ext_fan_is_on and "N. Heater" in heater_prime_desired_state.keys():

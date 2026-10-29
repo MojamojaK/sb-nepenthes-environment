@@ -36,6 +36,12 @@ COOLER_FREEZE_DETECTION_ENABLED = True
 COOLER_PRIMARY_THRESHOLD = 0.0   # Activate the primary cooler
 COOLER_SECONDARY_THRESHOLD = -0.5  # Activate both coolers
 
+# Backup mode (power outage, running on the Jackery battery): only the primary
+# cooler, and only above an absolute temperature, to make the battery last and
+# keep the Peltiers from heating the room.  Heater and UV stay off.
+BACKUP_COOLER_ON_TEMPERATURE = 24.0   # Start cooling above this (warmest meter)
+BACKUP_COOLER_OFF_TEMPERATURE = 23.5  # Keep cooling until at or below this
+
 heater_active_diff_thresholds = {
     "N. UV": 0.8,
     "N. Heater": 0.7,

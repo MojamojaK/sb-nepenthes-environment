@@ -163,6 +163,7 @@ def parse_status(props):
 
     return {
         "Battery": props.get("rb"),
+        "BatteryStatus": props.get("bs"),  # 0 idle (incl. mains pass-through), 1 charging, 2 discharging
         "BatteryTemperature": scaled("bt", 10),
         "InputPower": props.get("ip"),
         "ACInputPower": props.get("acip"),

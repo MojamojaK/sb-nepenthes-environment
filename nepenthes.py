@@ -10,6 +10,7 @@ from helpers.logger import setup_logger, setup_data_logger
 from drivers.scanner import SwitchbotScanDelegate
 from config.device_config_store import get_config, should_refresh, refresh_config, is_refresh_due
 from evaluators import data_validity as evaluate_data_validity
+from evaluators import power_outage as evaluate_power_outage
 from evaluators import plug_state as evaluate_plug_state
 from evaluators import overloaded as evaluate_overloaded
 from evaluators import heartbeat as evaluate_heartbeat
@@ -34,6 +35,7 @@ def _build_scanner(config):
 
 def _process(data):
     data = deep_update(data, evaluate_data_validity.task(data))
+    data = deep_update(data, evaluate_power_outage.task(data))
     data = deep_update(data, evaluate_plug_state.task(data))
     data = deep_update(data, execute_desired_states.task(data))
     data = deep_update(data, evaluate_overloaded.task(data))

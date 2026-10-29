@@ -4,10 +4,11 @@ import datetime
 from unittest.mock import patch
 from evaluators.cooler_heater import (
     uv_time_based_on, ext_fan_state, evaluate_desired_cooler_states,
-    get_balanced_cooler_desired_state,
+    get_balanced_cooler_desired_state, get_backup_cooler_desired_state,
 )
 from config.device_aliases import cooler_aliases, heater_aliases, extfan_aliases, uv_aliases
-from config.desired_states import COOLER_PRIMARY_THRESHOLD, COOLER_SECONDARY_THRESHOLD
+from config.desired_states import COOLER_PRIMARY_THRESHOLD, COOLER_SECONDARY_THRESHOLD,\
+    BACKUP_COOLER_ON_TEMPERATURE, BACKUP_COOLER_OFF_TEMPERATURE
 
 
 class TestUvTimeBasedOn:
@@ -325,3 +326,93 @@ class TestEvaluateDesiredCoolerStatesFrozen:
         dt = datetime.datetime(2024, 1, 1, 12, 0, 0)
         evaluate_desired_cooler_states(dt, full_data)
         assert mock_frozen.call_args[0][1] == 2
+
+
+class TestGetBackupCoolerDesiredState:
+    @pytest.fixture
+    def state_path(self, tmp_path):
+        path = str(tmp_path / "cooler_balance_state.json")
+        with open(path, "w") as f:
+            json.dump({"primary": cooler_aliases[1]}, f)
+        return path
+
+    def _off(self):
+        return {alias: False for alias in cooler_aliases}
+
+    def test_off_at_on_threshold(self, state_path):
+        result = get_backup_cooler_desired_state(BACKUP_COOLER_ON_TEMPERATURE, self._off(), state_path)
+        assert not any(result.values())
+
+    def test_only_primary_above_on_threshold(self, state_path):
+        result = get_backup_cooler_desired_state(BACKUP_COOLER_ON_TEMPERATURE + 0.1, self._off(), state_path)
+        assert result == {alias: alias == cooler_aliases[1] for alias in cooler_aliases}
+
+    def test_only_primary_even_when_very_hot(self, state_path):
+        result = get_backup_cooler_desired_state(30.0, self._off(), state_path)
+        assert sum(result.values()) == 1
+
+    def test_keeps_cooling_down_to_off_threshold(self, state_path):
+        running = {cooler_aliases[1]: True, cooler_aliases[0]: False}
+        temp = BACKUP_COOLER_OFF_TEMPERATURE + 0.1
+        assert temp <= BACKUP_COOLER_ON_TEMPERATURE
+        result = get_backup_cooler_desired_state(temp, running, state_path)
+        assert result[cooler_aliases[1]] is True
+
+    def test_stops_at_off_threshold_and_rotates(self, state_path):
+        running = {cooler_aliases[1]: True, cooler_aliases[0]: False}
+        result = get_backup_cooler_desired_state(BACKUP_COOLER_OFF_TEMPERATURE, running, state_path)
+        assert not any(result.values())
+        with open(state_path) as f:
+            assert json.load(f)["primary"] == cooler_aliases[0]
+
+    def test_both_running_at_outage_drops_to_primary(self, state_path):
+        running = {alias: True for alias in cooler_aliases}
+        result = get_backup_cooler_desired_state(BACKUP_COOLER_ON_TEMPERATURE + 1, running, state_path)
+        assert result == {alias: alias == cooler_aliases[1] for alias in cooler_aliases}
+
+
+@patch("evaluators.cooler_heater.check_cooler_frozen", return_value=False)
+@patch("evaluators.cooler_heater.rotate_primary_cooler")
+@patch("evaluators.cooler_heater.get_primary_cooler", return_value=cooler_aliases[0])
+class TestEvaluateBackupMode:
+    def _data(self, temp1, temp2, backup=True):
+        now = datetime.datetime.now()
+        return {
+            "backup_mode": backup,
+            "meters": {"v0": {
+                "N. Meter 1": {"Valid": True, "Temperature": temp1, "Humidity": 80, "Datetime": now},
+                "N. Meter 2": {"Valid": True, "Temperature": temp2, "Humidity": 80, "Datetime": now},
+            }},
+            "plugs": {"v0": {alias: {"Valid": True, "Switch": alias == "N. Pump"} for alias in
+                             ["N. Pump", "N. Peltier Upper", "N. Peltier Lower", "N. UV", "N. Heater", "N. ExtFan"]}},
+        }
+
+    def _switches(self, result):
+        return {alias: v["Desired"]["Switch"] for alias, v in result["plugs"]["v0"].items()}
+
+    def test_cool_night_no_cooling_no_heating(self, *_):
+        # 03:00, both meters far below their night targets would normally heat
+        result = evaluate_desired_cooler_states(datetime.datetime(2024, 1, 1, 3, 0), self._data(8.0, 9.0))
+        s = self._switches(result)
+        assert not any(s[a] for a in cooler_aliases + heater_aliases)
+        assert s["N. Pump"] is False
+
+    def test_warm_room_below_24_does_not_cool(self, *_):
+        # 23.0 is well above the 03:00 targets, which would normally run both Peltiers
+        result = evaluate_desired_cooler_states(datetime.datetime(2024, 1, 1, 3, 0), self._data(23.0, 22.0))
+        assert not any(self._switches(result)[a] for a in cooler_aliases)
+
+    def test_above_24_runs_primary_and_pump(self, *_):
+        result = evaluate_desired_cooler_states(datetime.datetime(2024, 1, 1, 3, 0), self._data(22.0, 24.5))
+        s = self._switches(result)
+        assert s[cooler_aliases[0]] is True and s[cooler_aliases[1]] is False
+        assert s["N. Pump"] is True
+        assert not any(s[a] for a in heater_aliases)
+
+    def test_uv_off_during_its_schedule(self, *_):
+        result = evaluate_desired_cooler_states(datetime.datetime(2024, 1, 1, 10, 0), self._data(20.0, 20.0))
+        assert all(self._switches(result)[a] is False for a in uv_aliases)
+
+    def test_normal_mode_unchanged(self, *_):
+        result = evaluate_desired_cooler_states(datetime.datetime(2024, 1, 1, 3, 0), self._data(23.0, 22.0, backup=False))
+        assert any(self._switches(result)[a] for a in cooler_aliases)
