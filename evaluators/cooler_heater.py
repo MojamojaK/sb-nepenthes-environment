@@ -154,7 +154,7 @@ def evaluate_desired_cooler_states(current_datetime: datetime.datetime, data):
         if not room_ok:
             cooler_prime_desired_state = { alias: False for alias in cooler_aliases }
         heater_prime_desired_state = { alias: False for alias in heater_aliases }
-        logger.info("Backup mode: max temperature %.1f, coolers %s, heater/UV off", max_temperature, cooler_prime_desired_state)
+        logger.debug("Backup mode: max temperature %.1f, coolers %s, heater/UV off", max_temperature, cooler_prime_desired_state)
     else:
         cooler_prime_desired_state = get_balanced_cooler_desired_state(max_diff_temp, pump_element_switch_states)
         heater_prime_desired_state = { alias: max_diff_temp >= heater_active_diff_thresholds[alias] or uv_time_based_on(alias, current_datetime) for alias in heater_aliases}

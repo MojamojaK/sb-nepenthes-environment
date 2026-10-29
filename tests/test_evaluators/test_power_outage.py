@@ -34,3 +34,20 @@ class TestPowerOutage:
     def test_defaults_to_current_time(self):
         data = {"jackery": {"BatteryStatus": 2, "Datetime": datetime.datetime.now()}}
         assert task(data) == {"backup_mode": True}
+
+
+class TestTransitionLogging:
+    def test_logs_only_on_transitions(self):
+        import evaluators.power_outage as po
+        from unittest.mock import patch
+        po._was_backup = False
+        with patch.object(po.logger, "warning") as warn:
+            task(jackery(2), NOW)
+            task(jackery(2), NOW)
+            assert warn.call_count == 1
+            task(jackery(0), NOW)
+            assert warn.call_count == 2 and "mains power back" in warn.call_args[0][1]
+            task(jackery(2), NOW)
+            task(jackery(2, age_minutes=10), NOW)
+            assert warn.call_count == 4 and "stale" in warn.call_args[0][1]
+        po._was_backup = False

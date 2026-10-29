@@ -19,7 +19,8 @@ from executors import desired_states as execute_desired_states
 from executors import heartbeat as execute_heartbeat
 from executors import log_push as execute_log_push
 
-logger = setup_logger("nepenthes", debug_minutes=5)
+logger = setup_logger("nepenthes", debug_minutes=5,
+                      packages=("config", "drivers", "evaluators", "executors", "helpers"))
 data_logger = setup_data_logger("nepenthes")
 
 _data = {}
