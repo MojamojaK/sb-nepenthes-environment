@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 
+from config.paths import PROJECT_ROOT
 from drivers.jackery import advertisement_from_scan_entry
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,7 @@ class JackeryPoller:
             result = subprocess.run(
                 [sys.executable, "-m", "drivers.jackery", "read", address, addr_type],
                 input=key.hex(), capture_output=True, text=True, timeout=READ_TIMEOUT_SECONDS,
+                cwd=PROJECT_ROOT,
             )
             if result.returncode != 0:
                 raise RuntimeError(f"exit {result.returncode}: {result.stderr.strip()[-200:]}")

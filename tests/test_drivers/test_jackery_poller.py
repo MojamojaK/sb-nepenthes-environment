@@ -69,6 +69,7 @@ class TestPoll:
         assert args[0][-3:] == ["read", "aa:bb:cc:dd:ee:ff", "public"]
         assert kwargs["input"] == KEY.hex()
         assert kwargs["timeout"] == READ_TIMEOUT_SECONDS
+        assert kwargs["cwd"] == poller_mod.PROJECT_ROOT
 
     def test_key_never_in_reading(self, poller):
         with patch.object(poller_mod.subprocess, "run", ok_run()):
