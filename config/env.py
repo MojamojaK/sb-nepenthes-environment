@@ -31,6 +31,10 @@ MQTT_CA_PATH = os.environ["MQTT_CA_PATH"]
 SB_TOKEN = os.environ["SB_TOKEN"]
 SB_SECRET_KEY = os.environ["SB_SECRET_KEY"]
 
+# Jackery Explorer 1000 Plus. 1 = read it over Bluetooth, watch the room meter and switch to
+# backup mode in a power cut. Experimental: the power cut signal has not been confirmed yet.
+JACKERY_ENABLED = os.environ.get("JACKERY_ENABLED") == "1"
+
 # System
 NEPENTHES_SCRIPT_PATH = os.environ["NEPENTHES_SCRIPT_PATH"]
 BT_INTERFACE = os.environ.get("BT_INTERFACE", "hci0")

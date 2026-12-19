@@ -1,4 +1,8 @@
+import importlib
+from unittest.mock import patch
+
 import pytest
+import config.device_aliases as device_aliases
 from config.device_aliases import (
     cooler_aliases, heater_aliases, uv_aliases, extfan_aliases,
     pump_alias, air_meter_aliases, fogger_alias, allowed_names, room_meter_alias,
@@ -37,9 +41,15 @@ class TestAllowedNames:
         for alias in all_aliases:
             assert alias in allowed_names
 
-    def test_no_extra_entries(self):
+    @pytest.mark.parametrize("enabled", [False, True])
+    def test_no_extra_entries(self, enabled):
+        try:
+            with patch("config.env.JACKERY_ENABLED", enabled):
+                names = importlib.reload(device_aliases).allowed_names
+        finally:
+            importlib.reload(device_aliases)
         all_aliases = set(
             air_meter_aliases + cooler_aliases + heater_aliases
-            + extfan_aliases + [fogger_alias, pump_alias, room_meter_alias]
+            + extfan_aliases + [fogger_alias, pump_alias] + ([room_meter_alias] if enabled else [])
         )
-        assert allowed_names == all_aliases
+        assert names == all_aliases

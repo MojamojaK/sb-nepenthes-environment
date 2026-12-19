@@ -63,6 +63,7 @@ Edit `.env` with your deployment values:
 | `SB_TOKEN` | [SwitchBot API](https://github.com/OpenWonderLabs/SwitchBotAPI#getting-started) token (find in SwitchBot app > Profile > Preferences > Developer Options) |
 | `SB_SECRET_KEY` | SwitchBot API secret key (same location as token) |
 | `NEPENTHES_SCRIPT_PATH` | Absolute path to nepenthes.py (e.g. `~/bin/nepenthes/nepenthes.py`) |
+| `JACKERY_ENABLED` | `1` = read the Jackery over Bluetooth, watch the room meter and use backup mode in a power cut. Experimental, off by default |
 | `BT_INTERFACE` | Bluetooth adapter (default: hci0) |
 
 ### 5. Cron Jobs

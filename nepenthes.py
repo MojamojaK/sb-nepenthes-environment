@@ -9,6 +9,7 @@ from helpers.deep_update import deep_update
 from helpers.logger import setup_logger, setup_data_logger
 from drivers.scanner import SwitchbotScanDelegate
 from drivers.jackery_poller import JackeryPoller
+from config.env import JACKERY_ENABLED
 from config.device_config_store import get_config, should_refresh, refresh_config, is_refresh_due
 from evaluators import data_validity as evaluate_data_validity
 from evaluators import power_outage as evaluate_power_outage
@@ -33,12 +34,15 @@ def on_update(new_data):
 
 
 def _build_scanner(config):
-    return bluepy.btle.Scanner().withDelegate(SwitchbotScanDelegate(config, on_update, _jackery.on_discovery))
+    return bluepy.btle.Scanner().withDelegate(
+        SwitchbotScanDelegate(config, on_update, _jackery.on_discovery if JACKERY_ENABLED else None))
 
 
 def _poll_jackery():
     # Between scans, so the read does not compete with scanning for the adapter.
     # The Jackery is optional: nothing here may stop the control loop.
+    if not JACKERY_ENABLED:
+        return
     try:
         update = _jackery.poll()
         if update:
@@ -49,7 +53,8 @@ def _poll_jackery():
 
 def _process(data):
     data = deep_update(data, evaluate_data_validity.task(data))
-    data = deep_update(data, evaluate_power_outage.task(data))
+    if JACKERY_ENABLED:
+        data = deep_update(data, evaluate_power_outage.task(data))
     data = deep_update(data, evaluate_plug_state.task(data))
     data = deep_update(data, execute_desired_states.task(data))
     data = deep_update(data, evaluate_overloaded.task(data))
