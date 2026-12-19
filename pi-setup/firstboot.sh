@@ -13,15 +13,6 @@ S=/boot/firmware/nepenthes-setup
 P=$H/bin/nepenthes
 as_user() { runuser -l "$U" -c "$1"; }
 
-# healthcheck/auto_update need sudo from cron for exactly these commands, and nothing else
-# (security review 2026-12-19: this Pi runs whatever lands on main, so full passwordless sudo made
-# a push to main root on the LAN). Anything else needs the user's password.
-cat >/etc/sudoers.d/010-$U-nopasswd <<SUDOERS
-$U ALL=(root) NOPASSWD: /usr/sbin/reboot, /usr/sbin/setcap cap_net_raw\\,cap_net_admin+eip *, /usr/bin/hciconfig hci[0-9] up, /usr/bin/hciconfig hci[0-9] down
-SUDOERS
-chmod 440 /etc/sudoers.d/010-$U-nopasswd
-visudo -cf /etc/sudoers.d/010-$U-nopasswd
-
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y git tmux libcap2-bin bluez libglib2.0-0t64 curl rfkill
 usermod -aG bluetooth "$U"
@@ -56,6 +47,18 @@ install -m 644 -o "$U" -g "$U" "$S"/data/*.json "$P/data/"
 as_user "cd $P && UV_NO_DEV=1 ~/.local/bin/uv sync"
 setcap cap_net_raw,cap_net_admin+eip "$(find "$P/.venv" -name bluepy-helper)"
 getcap "$(find "$P/.venv" -name bluepy-helper)"
+
+# Passwordless sudo only for what cron needs (reboot, setcap on bluepy-helper, hciconfig up/down).
+# This Pi runs whatever lands on main, so full passwordless sudo would make a push to main root.
+# limit-sudo.sh also removes the NOPASSWD:ALL file Raspberry Pi Imager/cloud-init writes. It needs the
+# user to have a password (set it in Imager); without one, cron keeps full passwordless sudo until
+# `sudo passwd kazuki_fujita && sudo bash ~/bin/nepenthes/pi-setup/limit-sudo.sh` is run by hand.
+if ! bash "$P/pi-setup/limit-sudo.sh" "$U"; then
+  echo "WARNING: passwordless sudo NOT limited; see the comment above limit-sudo.sh in firstboot.sh"
+  echo "$U ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/010-$U-nopasswd
+  chmod 440 /etc/sudoers.d/010-$U-nopasswd
+  visudo -cf /etc/sudoers.d/010-$U-nopasswd
+fi
 
 # Fresh heartbeat so the first healthcheck runs give nepenthes a few minutes before judging it stale
 as_user "echo '{\"timestamp\": \"'\$(date +%Y-%m-%dT%H:%M:%S.%6N)'\"}' > $P/data/heartbeat.json"
