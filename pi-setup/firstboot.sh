@@ -60,6 +60,10 @@ if ! bash "$P/pi-setup/limit-sudo.sh" "$U"; then
   visudo -cf /etc/sudoers.d/010-$U-nopasswd
 fi
 
+# No IPv6 on wlan0: the kernel takes a public address from the router's adverts even though
+# NetworkManager ignores IPv6, and sshd would listen on it. The Pi needs only IPv4.
+bash "$P/pi-setup/disable-ipv6.sh" || echo "WARNING: IPv6 NOT turned off; run sudo bash ~/bin/nepenthes/pi-setup/disable-ipv6.sh"
+
 # Fresh heartbeat so the first healthcheck runs give nepenthes a few minutes before judging it stale
 as_user "echo '{\"timestamp\": \"'\$(date +%Y-%m-%dT%H:%M:%S.%6N)'\"}' > $P/data/heartbeat.json"
 
