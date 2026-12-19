@@ -64,6 +64,8 @@ Edit `.env` with your deployment values:
 | `SB_SECRET_KEY` | SwitchBot API secret key (same location as token) |
 | `NEPENTHES_SCRIPT_PATH` | Absolute path to nepenthes.py (e.g. `~/bin/nepenthes/nepenthes.py`) |
 | `BT_INTERFACE` | Bluetooth adapter (default: hci0) |
+| `MAC_INGEST_URL` | Optional. The Mac server's ingest URL (`https://<host>/api/pi/ingest`, from nepenthes-server). Mac push is off while it's empty |
+| `MAC_CF_ACCESS_CLIENT_ID` / `MAC_CF_ACCESS_CLIENT_SECRET` | The Cloudflare Access service token for the Pi, from nepenthes-server's `terraform output` |
 
 ### 5. Cron Jobs
 
@@ -114,6 +116,7 @@ This repo is the **device-side application** that runs on a Raspberry Pi Zero W.
 | Touchpoint | This repo (device) | nepenthes-cdk (cloud) |
 |---|---|---|
 | **MQTT telemetry** | `executors/log_push.py` publishes device state JSON to AWS IoT Core via MQTT (topic configured by `MQTT_TOPIC`) | IoT topic rule on `log/nepenthes/nhome` triggers the `nepenthes_log_puller` Lambda, which extracts metrics and pushes them to CloudWatch |
+| **Mac push** (optional) | `executors/mac_push.py` queues the cycle state on the SD card once a minute (`data/mac_queue.jsonl`, at most 24 hours) and a background thread posts it to the Mac server through Cloudflare, oldest first. The control loop never waits on it | nepenthes-server stores it in SQLite on the Mac |
 | **Heartbeat** | `evaluators/heartbeat.py` decides whether all devices are healthy; `executors/heartbeat.py` writes a local heartbeat file; the heartbeat flag is included in the MQTT payload | Cloud-side CloudWatch alarm on the Heartbeat metric fires if no heartbeat is received, triggering the `nepenthes_pi_plug_on` Lambda to power-cycle the Pi via SwitchBot API |
 | **SwitchBot API credentials** | `SB_TOKEN` / `SB_SECRET_KEY` used to discover device MAC addresses and toggle plugs via BLE + HTTP API | Same credentials used by `nepenthes_online_plug_status` and `nepenthes_pi_plug_on` Lambdas to check plug power and power-cycle the Pi remotely |
 | **Device naming** | Device aliases like `N. Meter 1`, `N. Meter 2`, `N. Peltier Upper`, etc. are defined in `config/desired_states.py` and `config/device_aliases.py` | The same device names appear in `lib/constants.ts` as CloudWatch metric dimensions and alarm targets |

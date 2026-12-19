@@ -31,6 +31,11 @@ MQTT_CA_PATH = os.environ["MQTT_CA_PATH"]
 SB_TOKEN = os.environ["SB_TOKEN"]
 SB_SECRET_KEY = os.environ["SB_SECRET_KEY"]
 
+# Mac server (nepenthes-server). Optional: Mac push stays off unless MAC_INGEST_URL is set.
+MAC_INGEST_URL = os.environ.get("MAC_INGEST_URL", "")
+MAC_CF_ACCESS_CLIENT_ID = os.environ.get("MAC_CF_ACCESS_CLIENT_ID", "")
+MAC_CF_ACCESS_CLIENT_SECRET = os.environ.get("MAC_CF_ACCESS_CLIENT_SECRET", "")
+
 # System
 NEPENTHES_SCRIPT_PATH = os.environ["NEPENTHES_SCRIPT_PATH"]
 BT_INTERFACE = os.environ.get("BT_INTERFACE", "hci0")
