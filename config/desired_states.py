@@ -48,6 +48,18 @@ ext_fan_diff_thresholds = {
     }
 }
 
+# UV lamp hours (it also comes on as a heater outside them)
+UV_HOURS = ("06:00", "13:15")
+
+# Times when the external fan is forced on or off. Outside them it follows ext_fan_diff_thresholds.
+EXT_FAN_WINDOWS = [
+    ("04:00", "04:50", False),
+    ("04:50", "05:00", True),
+    ("13:00", "13:30", False),
+    ("13:30", "14:00", True),
+    ("15:00", "16:00", True),
+]
+
 desired_min_humidity_map = sorted([
     (datetime.time( 0,  0, 0),  94.0),
     (datetime.time( 6, 59, 0),  94.0),
@@ -86,8 +98,11 @@ desired_min_humidity_map = sorted([
     ], key=lambda x: x[0])
 
 def desired_min_humidity(current_datetime: datetime.datetime):
-    current_time = current_datetime.time()
-    start, end = get_between_time(desired_min_humidity_map, current_time)
+    return interpolate(desired_min_humidity_map, current_datetime.time())
+
+def interpolate(points, current_time: datetime.time):
+    """Value at ``current_time`` on the line through ``points``, which wraps around midnight."""
+    start, end = get_between_time(points, current_time)
     base_diff = stamp_diff(start[0], end[0])
     curr_diff = stamp_diff(start[0], current_time)
     tmp_diff = end[1] - start[1]
@@ -122,16 +137,7 @@ def stamp_diff(a, b) -> int:
     return diff
 
 def desired_temperature(alias, current_datetime):
-    meter_dedicated_list = desired_temperature_map[alias]
-    current_time = current_datetime.time()
-    start, end = get_between_time(meter_dedicated_list, current_time)
-    base_diff = stamp_diff(start[0], end[0])
-    curr_diff = stamp_diff(start[0], current_time)
-    tmp_diff = end[1] - start[1]
-    if tmp_diff == 0:
-        return start[1]
-    tmp_diff = tmp_diff * (curr_diff / base_diff)
-    return start[1] + tmp_diff
+    return interpolate(desired_temperature_map[alias], current_datetime.time())
 
 PLUG_TASK_PRIORITY = [
     "N. Pump",

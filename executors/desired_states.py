@@ -3,6 +3,7 @@ import logging
 from helpers.deep_update import deep_update
 
 from drivers.plugmini import switchbotplugmini
+from helpers import events
 from config.desired_states import PLUG_TASK_PRIORITY, PLUG_DEFAULT_DESIRED_STATES
 
 logger = logging.getLogger(__name__)
@@ -26,6 +27,7 @@ def task(data):
             logger.info("Toggling %s (%s) -> %s", alias, mac_addr, operation)
             exec_result, result_code = switchbotplugmini(mac_addr, operation)
             logger.info("Toggle result for %s: success=%s code=%s", alias, exec_result, result_code)
+            events.record_toggle(alias, desired_switch_state, exec_result, result_code)
             result = deep_update(result, {"plugs": {"v0": { alias: { "ToggleResult": exec_result, "Code": result_code } } } })
             time.sleep(1)
     return result

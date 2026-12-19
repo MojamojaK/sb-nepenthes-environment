@@ -1,7 +1,7 @@
 import pytest
 from config.device_aliases import (
     cooler_aliases, heater_aliases, uv_aliases, extfan_aliases,
-    pump_alias, air_meter_aliases, fogger_alias, allowed_names,
+    pump_alias, air_meter_aliases, fogger_alias, allowed_names, watch_only_aliases,
 )
 
 
@@ -40,6 +40,6 @@ class TestAllowedNames:
     def test_no_extra_entries(self):
         all_aliases = set(
             air_meter_aliases + cooler_aliases + heater_aliases
-            + extfan_aliases + [fogger_alias, pump_alias]
+            + extfan_aliases + [fogger_alias, pump_alias] + watch_only_aliases
         )
         assert allowed_names == all_aliases

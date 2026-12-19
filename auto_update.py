@@ -4,6 +4,9 @@ import os
 import subprocess
 
 from healthcheck import _should_reboot, _record_reboot
+from config.env import MAC_SETTINGS
+from config.settings import maintenance_now
+from helpers import events
 from helpers.logger import setup_logger
 
 logger = setup_logger("auto_update")
@@ -47,10 +50,14 @@ def _pull():
 
 def _trigger_reboot():
     logger.info("Rebooting after update...")
+    events.record("pi.reboot", "auto_update: new version")
     subprocess.run(["sudo", "reboot"])
 
 
 def main():
+    if MAC_SETTINGS and maintenance_now():
+        logger.info("Maintenance mode (set in the web app), not updating")
+        return
     logger.info("Checking for updates...")
 
     if not _fetch():

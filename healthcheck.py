@@ -7,7 +7,9 @@ import json
 import time
 
 from config.paths import DATA_DIR
-from config.env import NEPENTHES_SCRIPT_PATH, BT_INTERFACE
+from config.env import NEPENTHES_SCRIPT_PATH, BT_INTERFACE, MAC_SETTINGS
+from config.settings import maintenance_now
+from helpers import events
 from helpers.logger import setup_logger
 
 logger = setup_logger("healthcheck")
@@ -127,6 +129,7 @@ def _wait_for_next_heartbeat():
 
 def _trigger_reboot():
     logger.info("Rebooting...")
+    events.record("pi.reboot", "healthcheck: stale heartbeat")
     subprocess.run(["sudo", "reboot"])
 
 
@@ -188,6 +191,9 @@ def _reenable_bluetooth():
 
 def main():
     if MAINTANECE_MODE:
+        return
+    if MAC_SETTINGS and maintenance_now():
+        logger.info("Maintenance mode (set in the web app), nothing checked")
         return
     # Script intended to be run every minute using crontab
 

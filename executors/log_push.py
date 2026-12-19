@@ -6,8 +6,9 @@ import datetime
 import os
 
 from config.paths import DATA_DIR
+from config.device_aliases import watch_only_aliases
 from config.env import MQTT_ENDPOINT, MQTT_PORT, MQTT_CLIENT_ID, MQTT_TOPIC, \
-    MQTT_CERT_PATH, MQTT_KEY_PATH, MQTT_CA_PATH
+    MQTT_CERT_PATH, MQTT_KEY_PATH, MQTT_CA_PATH, MQTT_HEARTBEAT_ONLY
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +106,7 @@ def _set_last_log_push():
 
 def extract_diff(data, last_data):
     return {
-        **{key: { version: {alias:  device for alias, device in dd.items() if last_data.get(key, {}).get(version, {}).get("Datetime", datetime.datetime.min) != device.get("Datetime", datetime.datetime.min)} for version, dd in data[key].items()} for key in ["meters", "plugs"]},
+        **{key: { version: {alias:  device for alias, device in dd.items() if alias not in watch_only_aliases and last_data.get(key, {}).get(version, {}).get("Datetime", datetime.datetime.min) != device.get("Datetime", datetime.datetime.min)} for version, dd in data[key].items()} for key in ["meters", "plugs"]},
         **{key: v for key, v in data.items() if key not in ["meters", "plugs"]}
     }
 
@@ -116,7 +117,10 @@ def task(data):
     if _get_last_log_push() + datetime.timedelta(minutes=2) > datetime.datetime.now():
         logger.debug("Log push skipped (cooldown)")
         return { }
-    filtered_data = extract_diff(data, _last_data)
+    if MQTT_HEARTBEAT_ONLY:
+        filtered_data = {"should_heartbeat": bool(data.get("should_heartbeat", False))}
+    else:
+        filtered_data = extract_diff(data, _last_data)
     logger.debug("Log push filtered data: %s", filtered_data)
     try:
         mqtt_connection = get_connection_and_connect()

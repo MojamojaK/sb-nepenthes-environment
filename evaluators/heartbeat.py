@@ -1,11 +1,13 @@
 import logging
 
+from config.device_aliases import watch_only_aliases
+
 logger = logging.getLogger(__name__)
 
 def task(data):
     should_heartbeat = True
     meters = data.get("meters", {}).get("v0", {})
-    plugs = data.get("plugs", {}).get("v0", {})
+    plugs = {alias: p for alias, p in data.get("plugs", {}).get("v0", {}).items() if alias not in watch_only_aliases}
     # Meters fall back to the remaining valid meters, so only block when none are valid
     for alias, meter in meters.items():
         if not meter.get("Valid", False):

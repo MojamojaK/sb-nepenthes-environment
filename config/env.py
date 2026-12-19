@@ -27,6 +27,9 @@ MQTT_CERT_PATH = os.environ["MQTT_CERT_PATH"]
 MQTT_KEY_PATH = os.environ["MQTT_KEY_PATH"]
 MQTT_CA_PATH = os.environ["MQTT_CA_PATH"]
 
+# 1 = send AWS only the heartbeat (the readings go to the Mac)
+MQTT_HEARTBEAT_ONLY = os.environ.get("MQTT_HEARTBEAT_ONLY") == "1"
+
 # SwitchBot API
 SB_TOKEN = os.environ["SB_TOKEN"]
 SB_SECRET_KEY = os.environ["SB_SECRET_KEY"]
@@ -35,6 +38,8 @@ SB_SECRET_KEY = os.environ["SB_SECRET_KEY"]
 MAC_INGEST_URL = os.environ.get("MAC_INGEST_URL", "")
 MAC_CF_ACCESS_CLIENT_ID = os.environ.get("MAC_CF_ACCESS_CLIENT_ID", "")
 MAC_CF_ACCESS_CLIENT_SECRET = os.environ.get("MAC_CF_ACCESS_CLIENT_SECRET", "")
+# 1 = also take the settings from there
+MAC_SETTINGS = os.environ.get("MAC_SETTINGS") == "1"
 
 # System
 NEPENTHES_SCRIPT_PATH = os.environ["NEPENTHES_SCRIPT_PATH"]
