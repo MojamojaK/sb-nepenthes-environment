@@ -44,7 +44,7 @@ Before changing anything, `git fetch` and compare with what the Pi runs (`ssh pi
 - SSH alias: `pi0` (192.168.176.15), user `kazuki_fujita`, key auth (`~/.ssh/id_ed25519`). Use `ssh -o BatchMode=yes pi0 ...` so a broken key fails fast instead of hanging on a password prompt.
 - Raspberry Pi Zero W (Rev 1.1, not Zero 2 W): armv6l, 429 MB RAM. Hostname `nepenthes`. Raspberry Pi OS Lite 32-bit, Debian 13 (trixie), system Python 3.13. Everything is slow.
 - Installed fresh on 2026-10-27 (see "Fresh install"). The previous SD card (Raspbian 11 bullseye, Python 3.9) can no longer run `main`, which requires Python 3.11+.
-- Passwordless sudo is available (`/etc/sudoers.d/010-kazuki_fujita-nopasswd`).
+- Passwordless sudo covers only `reboot`, `setcap cap_net_raw,cap_net_admin+eip …` and `hciconfig hciN up|down` (`/etc/sudoers.d/010-kazuki_fujita-nopasswd`, since the 2026-12-19 security review). Anything else, apt included, asks for the user's password, so run it from an interactive `ssh -t pi0`.
 - The project lives at `~/bin/nepenthes`, cloned over HTTPS (the repo is public, so the Pi has no GitHub key). nepenthes runs in tmux session `nep-session` (`uv run nepenthes.py`); it is not a systemd service.
 - Cron (`crontab -l`): `healthcheck.py` every minute, `auto_update.py` every 30 minutes.
 - Network: NetworkManager, static `192.168.176.15/24` set via cloud-init `network-config` on the boot partition.
