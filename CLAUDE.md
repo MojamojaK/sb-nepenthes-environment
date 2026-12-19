@@ -109,7 +109,7 @@ The heartbeat (`evaluators/heartbeat.py`) needs **every plug** to be `Valid` wit
 
 How the Pi was set up on 2026-10-27. Downtime was ~30 minutes, and nothing had to be typed on the Pi.
 
-1. **Flash** a new SD card with Raspberry Pi Imager: device "Raspberry Pi Zero", OS "Raspberry Pi OS Lite (32-bit)" (64-bit will not boot on armv6). Customisation: hostname `nepenthes`, user `<PI_USER>`, Wi-Fi with country JP, timezone `Asia/Tokyo`, SSH public-key only with the Mac's `<SSH_KEY>.pub`.
+1. **Flash** a new SD card with Raspberry Pi Imager: device "Raspberry Pi Zero", OS "Raspberry Pi OS Lite (32-bit)" (64-bit will not boot on armv6). Customisation: hostname `nepenthes`, user `<PI_USER>` with a password (firstboot needs it to limit passwordless sudo; keep it in the password manager), Wi-Fi with country JP, timezone `Asia/Tokyo`, SSH public-key only with the Mac's `<SSH_KEY>.pub`.
 2. **Static IP:** with the card mounted on the Mac (`/Volumes/bootfs`), edit `network-config` so `wlan0` has `dhcp4: false`, `addresses: [<PI_ADDRESS>/24]`, `routes: [{to: default, via: <ROUTER_ADDRESS>}]`, `nameservers: {addresses: [<ROUTER_ADDRESS>, 1.1.1.1]}`. Never print this file: it holds the Wi-Fi password.
 3. **Stage the setup** on the boot partition, copying secrets straight from the running Pi (no copy left on the Mac):
    ```
