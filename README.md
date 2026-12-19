@@ -64,8 +64,10 @@ Edit `.env` with your deployment values:
 | `SB_SECRET_KEY` | SwitchBot API secret key (same location as token) |
 | `NEPENTHES_SCRIPT_PATH` | Absolute path to nepenthes.py (e.g. `~/bin/nepenthes/nepenthes.py`) |
 | `BT_INTERFACE` | Bluetooth adapter (default: hci0) |
-| `MAC_INGEST_URL` | Optional. The Mac server's ingest URL (`https://<host>/api/pi/ingest`, from nepenthes-server). Mac push is off while it's empty |
-| `MAC_CF_ACCESS_CLIENT_ID` / `MAC_CF_ACCESS_CLIENT_SECRET` | The Cloudflare Access service token for the Pi, from nepenthes-server's `terraform output` |
+| `MQTT_HEARTBEAT_ONLY` | `1` = send AWS only the heartbeat |
+| `MAC_INGEST_URL` | Optional. The Mac server's ingest URL (`https://<host>/api/pi/ingest`, from nepenthes-server). Nothing is sent there while it's empty |
+| `MAC_CF_ACCESS_CLIENT_ID` / `MAC_CF_ACCESS_CLIENT_SECRET` | The Cloudflare Access service token for the Pi. nepenthes-server's `scripts/connect-pi.sh` fills in all three |
+| `MAC_SETTINGS` | `1` = also take schedules, overrides and maintenance mode from nepenthes-server |
 
 ### 5. Cron Jobs
 

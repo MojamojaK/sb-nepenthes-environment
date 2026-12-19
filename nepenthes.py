@@ -8,6 +8,8 @@ import copy
 from helpers.deep_update import deep_update
 from helpers.logger import setup_logger, setup_data_logger
 from drivers.scanner import SwitchbotScanDelegate
+from config import settings
+from config.env import MAC_SETTINGS
 from config.device_config_store import get_config, should_refresh, refresh_config, is_refresh_due
 from evaluators import data_validity as evaluate_data_validity
 from evaluators import plug_state as evaluate_plug_state
@@ -17,6 +19,7 @@ from executors import desired_states as execute_desired_states
 from executors import heartbeat as execute_heartbeat
 from executors import log_push as execute_log_push
 from executors import mac_push as execute_mac_push
+from helpers import events
 
 logger = setup_logger("nepenthes", debug_minutes=5)
 data_logger = setup_data_logger("nepenthes")
@@ -47,6 +50,9 @@ def _process(data):
 
 def main():
     global _data
+    if MAC_SETTINGS:
+        settings.load_saved()
+    events.record_start()
     device_config = get_config()
     scanner = _build_scanner(device_config)
     i = 0

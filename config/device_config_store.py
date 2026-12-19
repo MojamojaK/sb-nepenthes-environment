@@ -5,7 +5,7 @@ import logging
 
 from config.paths import DATA_DIR
 from config.env import SB_TOKEN, SB_SECRET_KEY
-from config.device_aliases import allowed_names
+from config.device_aliases import allowed_names, watch_only_aliases
 from drivers.switchbot_api import fetch_devices, build_device_config
 
 logger = logging.getLogger(__name__)
@@ -78,6 +78,8 @@ def should_refresh(data):
     for device_type in ["meters", "plugs"]:
         devices = data.get(device_type, {}).get("v0", {})
         for alias, device_data in devices.items():
+            if alias in watch_only_aliases:
+                continue
             if "MacAddress" in device_data and "Datetime" not in device_data:
                 logger.debug("Device %s has never been seen by scanner", alias)
                 return True

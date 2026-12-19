@@ -27,6 +27,8 @@ uv run pytest --cov-report=html
 - `executors/` — Side-effect modules that act on evaluated data (BLE toggle, MQTT publish, heartbeat file write). Each exposes a `task(data)` function.
 - `config/` — Static configuration (device aliases, desired states, thresholds).
 - `drivers/` — Low-level BLE and SwitchBot API drivers.
+- `config/settings.py` — What the web app can change (schedules, thresholds, overrides, maintenance). Checks every document from the Mac; without a good one the values in `config/desired_states.py` apply. The same rules are in nepenthes-server's `src/settings.mjs`: change both.
+- `executors/mac_push.py`, `drivers/mac_client.py` — Once a minute, sends readings and events to nepenthes-server and fetches settings, from its own thread. The control loop must never wait for it. Unsent readings wait in `data/mac_queue.jsonl` (24 hours).
 - `helpers/` — Small utilities (deep_update, etc.).
 - `nepenthes.py` — Main entry point; runs the evaluate → execute pipeline.
 - `tests/` — pytest test suite. Uses `uv run pytest` (not bare `pytest` or `python -m pytest`).
@@ -61,6 +63,8 @@ ssh pi0 'cd ~/bin/nepenthes && sed -i "s/^MAINTANECE_MODE = False$/MAINTANECE_MO
 # ...maintenance...
 ssh pi0 'cd ~/bin/nepenthes && git checkout healthcheck.py'
 ```
+
+With `MAC_SETTINGS=1`, the web app's メンテナンス does the same until the time you set (at most 24 hours), and also pauses `auto_update.py`. The flag above keeps working when the Mac can't be reached.
 
 Restore it before pushing anything to `main`, otherwise `auto_update`'s `git pull` may conflict on `healthcheck.py`.
 
