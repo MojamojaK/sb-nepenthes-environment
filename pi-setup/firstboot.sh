@@ -13,8 +13,12 @@ S=/boot/firmware/nepenthes-setup
 P=$H/bin/nepenthes
 as_user() { runuser -l "$U" -c "$1"; }
 
-# healthcheck/auto_update need sudo from cron (reboot, setcap, hciconfig)
-echo "$U ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/010-$U-nopasswd
+# healthcheck/auto_update need sudo from cron for exactly these commands, and nothing else
+# (security review 2026-12-19: this Pi runs whatever lands on main, so full passwordless sudo made
+# a push to main root on the LAN). Anything else needs the user's password.
+cat >/etc/sudoers.d/010-$U-nopasswd <<SUDOERS
+$U ALL=(root) NOPASSWD: /usr/sbin/reboot, /usr/sbin/setcap cap_net_raw\\,cap_net_admin+eip *, /usr/bin/hciconfig hci[0-9] up, /usr/bin/hciconfig hci[0-9] down
+SUDOERS
 chmod 440 /etc/sudoers.d/010-$U-nopasswd
 visudo -cf /etc/sudoers.d/010-$U-nopasswd
 
