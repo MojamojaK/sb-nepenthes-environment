@@ -146,5 +146,6 @@ The Pi has no hardware clock. After an unclean reboot it starts from the last sa
 - **Dev dependencies stay off the Pi:** crontab sets `UV_NO_DEV=1`, so `uv run`/`uv sync` skip the dev group (pytest etc.). Dependabot alerts with `scope: development` therefore don't affect the Pi.
 - **Secrets:** `.env` and the AWS IoT key/cert in `~/.config/` should be mode 600.
 - **SSH:** key-only. Raspberry Pi Imager sets `ssh_pwauth: false`; root has no password or key.
+- **IPv6:** off on `wlan0` (`/etc/sysctl.d/90-nepenthes-no-ipv6.conf`, written by `pi-setup/disable-ipv6.sh` since the 2026-12-19 security review). NetworkManager ignores IPv6 here, but the kernel still took a public, MAC-based address from the router and sshd listened on it. Undo: `sudo bash ~/bin/nepenthes/pi-setup/disable-ipv6.sh --undo`.
 - **GitHub:** the Pi has no GitHub credentials. It pulls the public repo over HTTPS.
 - To audit: `uv export --frozen --all-groups --no-hashes --no-emit-project -o req.txt && uvx pip-audit -r req.txt --no-deps --disable-pip`. pip-audit evaluates environment markers for the *local* Python, so if the lock has version-specific pins (two versions of one package), audit the other one explicitly. For code, run `uvx bandit -r . -x ./.venv,./tests,./htmlcov`.
