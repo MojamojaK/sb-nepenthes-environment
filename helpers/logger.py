@@ -6,7 +6,12 @@ import threading
 from config.paths import DATA_DIR
 
 
-def setup_logger(name, debug_minutes=0):
+def setup_logger(name, debug_minutes=0, packages=()):
+    """Log to data/<name>.log and stdout.
+
+    ``packages`` (e.g. "drivers") also write their module loggers there at INFO;
+    otherwise only WARNING and above reach stderr through logging's fallback.
+    """
     logger = logging.getLogger(name)
     if debug_minutes > 0:
         logger.setLevel(logging.DEBUG)
@@ -29,6 +34,12 @@ def setup_logger(name, debug_minutes=0):
 
     logger.addHandler(file_handler)
     logger.addHandler(stream_handler)
+    for package in packages:
+        package_logger = logging.getLogger(package)
+        package_logger.setLevel(logging.INFO)
+        package_logger.propagate = False
+        package_logger.addHandler(file_handler)
+        package_logger.addHandler(stream_handler)
     return logger
 
 

@@ -21,7 +21,8 @@ from executors import log_push as execute_log_push
 from executors import mac_push as execute_mac_push
 from helpers import events
 
-logger = setup_logger("nepenthes", debug_minutes=5)
+logger = setup_logger("nepenthes", debug_minutes=5,
+                      packages=("config", "drivers", "evaluators", "executors", "helpers"))
 data_logger = setup_data_logger("nepenthes")
 
 _data = {}
