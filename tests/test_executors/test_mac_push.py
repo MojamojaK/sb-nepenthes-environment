@@ -206,3 +206,71 @@ class TestSend:
         assert mac_push.send_pending() is True
         assert [r["body"]["cycles"][0]["cycle_at"][11:16] for r in s.requests] == ["18:00", "18:01"]
         assert _queued(queue) == []
+
+
+class TestHelpers:
+    def test_default_turns_other_objects_into_text(self):
+        assert mac_push.default(42) == "42"
+
+    def test_scrub_reaches_into_lists(self):
+        assert mac_push._scrub([{"MacAddress": "aa", "a": 1}]) == [{"a": 1}]
+
+    def test_cycle_at_of_a_broken_line_is_none(self):
+        assert mac_push._cycle_at("not json") is None
+        assert mac_push._cycle_at("[]") is None
+
+
+class TestSender:
+    def test_step_waits_less_after_success_and_backs_off_after_failure(self, monkeypatch):
+        mac_push._wake.set()
+        monkeypatch.setattr(mac_push, "send_pending", lambda: True)
+        assert mac_push._step(240) == mac_push.INTERVAL_SECONDS
+        mac_push._wake.set()
+        monkeypatch.setattr(mac_push, "send_pending", lambda: False)
+        assert mac_push._step(240) == 480
+        mac_push._wake.set()
+        assert mac_push._step(480) == mac_push.MAX_BACKOFF_SECONDS
+        assert not mac_push._wake.is_set()
+
+    def test_step_survives_an_unexpected_error(self, monkeypatch, caplog):
+        def boom():
+            raise RuntimeError("disk")
+        mac_push._wake.set()
+        monkeypatch.setattr(mac_push, "send_pending", boom)
+        assert mac_push._step(60) == 120
+        assert any("sender error" in r.message for r in caplog.records)
+
+    def test_one_sender_thread_is_started(self, monkeypatch):
+        ran = threading.Event()
+        release = threading.Event()
+
+        def fake_run():
+            ran.set()
+            release.wait(5)
+        monkeypatch.setattr(mac_push, "_thread", None)
+        monkeypatch.setattr(mac_push, "_run", fake_run)
+        mac_push._ensure_thread()
+        first = mac_push._thread
+        mac_push._ensure_thread()
+        assert mac_push._thread is first
+        assert ran.wait(5) and first.daemon
+        release.set()
+        first.join(5)
+
+    def test_task_starts_the_sender_and_wakes_it(self, queue, configured, monkeypatch):
+        configured("http://127.0.0.1:9/api/pi/ingest")
+        started = []
+        monkeypatch.setattr(mac_push, "_ensure_thread", lambda: started.append(True))
+        mac_push._wake.clear()
+        mac_push.task({"a": 1})
+        assert started == [True] and mac_push._wake.is_set()
+        mac_push._wake.clear()
+
+    def test_a_queue_error_does_not_reach_the_control_loop(self, queue, configured, monkeypatch, caplog):
+        configured("http://127.0.0.1:9/api/pi/ingest")
+
+        def broken(entry):
+            raise OSError("read-only file system")
+        monkeypatch.setattr(mac_push, "enqueue", broken)
+        assert mac_push.task({"a": 1}) == {}
+        assert any("queue error" in r.message for r in caplog.records)

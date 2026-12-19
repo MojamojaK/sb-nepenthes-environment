@@ -164,17 +164,22 @@ def send_pending():
         return False
 
 
-def _run():
+def _step(backoff):
+    """Waits for a new cycle or the backoff, sends what is queued, and returns the next wait."""
+    _wake.wait(timeout=backoff)
+    _wake.clear()
+    try:
+        ok = send_pending()
+    except Exception:
+        logger.exception("Mac push sender error")
+        ok = False
+    return INTERVAL_SECONDS if ok else min(backoff * 2, MAX_BACKOFF_SECONDS)
+
+
+def _run():  # pragma: no cover - loops for the life of the process; _step is tested
     backoff = INTERVAL_SECONDS
     while True:
-        _wake.wait(timeout=backoff)
-        _wake.clear()
-        try:
-            ok = send_pending()
-        except Exception:
-            logger.exception("Mac push sender error")
-            ok = False
-        backoff = INTERVAL_SECONDS if ok else min(backoff * 2, MAX_BACKOFF_SECONDS)
+        backoff = _step(backoff)
 
 
 def _ensure_thread():
