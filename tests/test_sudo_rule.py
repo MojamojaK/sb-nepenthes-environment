@@ -43,3 +43,8 @@ def test_rule_has_no_open_ended_arguments():
                 if "NOPASSWD:" in line and not line.lstrip().startswith("#"))
     assert "*" not in rule
     assert re.search(r"/usr/sbin/reboot \"\"", rule)
+
+
+def test_password_is_never_cached_for_the_user():
+    # Raspberry Pi OS's timestamp_type=global would otherwise let cron reuse a typed password.
+    assert "Defaults:$U timestamp_timeout=0" in RULE_SCRIPT.read_text()
