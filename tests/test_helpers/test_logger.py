@@ -80,3 +80,14 @@ class TestSetupDataLogger:
             handler_types = [type(h).__name__ for h in logger.handlers]
             assert "TimedRotatingFileHandler" in handler_types
             assert "StreamHandler" not in handler_types
+
+
+class TestPackageLoggers:
+    def test_package_loggers_write_to_the_same_file(self, tmp_path):
+        with patch("helpers.logger.DATA_DIR", str(tmp_path)):
+            setup_logger("test_pkg_app", packages=("test_pkg",))
+            logging.getLogger("test_pkg.module").info("from a module")
+            for h in logging.getLogger("test_pkg").handlers:
+                h.flush()
+        assert "from a module" in (tmp_path / "test_pkg_app.log").read_text()
+        assert logging.getLogger("test_pkg").propagate is False
