@@ -38,6 +38,10 @@ grep -qE '^[[:space:]]*%sudo[[:space:]]+ALL[[:space:]]*=[[:space:]]*\(ALL(:ALL)?
 tmp=$(mktemp)
 cat >"$tmp" <<EOF
 # Managed by pi-setup/limit-sudo.sh in sb-nepenthes-environment. Only what cron needs.
+# Raspberry Pi OS sets timestamp_type=global (010_global-tty), so after the user types their
+# password once, any process of theirs (cron, code pulled from main) could sudo without it for
+# 15 minutes. Never cache it for this user.
+Defaults:$U timestamp_timeout=0
 $U ALL=(root) NOPASSWD: /usr/sbin/reboot "", /usr/sbin/setcap cap_net_raw\\,cap_net_admin+eip $P/.venv/lib/python3.[0-9][0-9]/site-packages/bluepy/bluepy-helper, /usr/bin/hciconfig hci[0-9] up, /usr/bin/hciconfig hci[0-9] down
 EOF
 visudo -cf "$tmp"
@@ -73,7 +77,7 @@ for c in "reboot" "setcap cap_net_raw,cap_net_admin+eip $helper" "hciconfig hci0
   echo "ok, no password needed: sudo $c"
 done
 if as_user sudo -n true 2>/dev/null; then echo "still passwordless for everything"; false; fi
-echo "ok, everything else now asks for $U's password"
+echo "ok, everything else now asks for $U's password, every time (no caching)"
 
 if grep -nE '^[^#]*NOPASSWD:[[:space:]]*ALL' /etc/sudoers; then
   echo "WARNING: /etc/sudoers itself grants passwordless sudo for everything (left as is)"
