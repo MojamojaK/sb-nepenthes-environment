@@ -25,7 +25,15 @@ sys.modules["bluepy.btle"] = _mock_btle_module
 if "drivers.scanner" in sys.modules:
     del sys.modules["drivers.scanner"]
 
-from drivers.scanner import SwitchbotScanDelegate
+from drivers.scanner import SwitchbotScanDelegate, use_root_helper
+
+
+def test_root_helper_is_used_only_when_it_exists(tmp_path):
+    before = _mock_btle_module.helperExe
+    use_root_helper(str(tmp_path / "missing"))
+    assert _mock_btle_module.helperExe is before
+    use_root_helper(str(tmp_path))
+    assert _mock_btle_module.helperExe == str(tmp_path)
 
 
 @pytest.fixture
