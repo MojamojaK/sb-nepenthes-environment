@@ -3,8 +3,20 @@ import struct
 import itertools
 import datetime
 import logging
+import os
+
+from config.paths import ROOT_BLUEPY_HELPER
 
 logger = logging.getLogger(__name__)
+
+
+def use_root_helper(path=ROOT_BLUEPY_HELPER):
+    """Let bluepy start root's copy of its helper once pi-setup/harden-pi.sh has made one."""
+    if os.path.exists(path):
+        btle.helperExe = path
+
+
+use_root_helper()
 
 
 #Broadcastデータ取得用デリゲート

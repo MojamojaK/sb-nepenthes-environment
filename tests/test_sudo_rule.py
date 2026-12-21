@@ -48,3 +48,12 @@ def test_rule_has_no_open_ended_arguments():
 def test_password_is_never_cached_for_the_user():
     # Raspberry Pi OS's timestamp_type=global would otherwise let cron reuse a typed password.
     assert "Defaults:$U timestamp_timeout=0" in RULE_SCRIPT.read_text()
+
+
+def test_setcap_can_be_taken_out_of_the_rule():
+    # harden-pi.sh makes a root-owned helper; limit-sudo.sh then drops setcap with this expression.
+    script = RULE_SCRIPT.read_text()
+    pattern = re.search(r"sed -i 's#(.+?)##'", script).group(1)
+    rule = next(line for line in script.splitlines() if "NOPASSWD:" in line and not line.lstrip().startswith("#"))
+    left = re.sub(pattern, "", rule.replace("\\\\,", "\\,").replace("$P", "/home/me/bin/nepenthes"))
+    assert "setcap" not in left and left.count("/usr/") == 3

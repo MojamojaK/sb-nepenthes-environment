@@ -21,3 +21,10 @@ def test_a_failing_journal_does_not_stop_the_health_check():
         healthcheck.main()
     flush.assert_called_once()
     start.assert_called_once()
+
+
+def test_no_setcap_once_root_has_its_own_helper(tmp_path):
+    with patch.object(healthcheck, "ROOT_BLUEPY_HELPER", str(tmp_path)), \
+            patch.object(healthcheck.subprocess, "run") as run:
+        healthcheck._setcap_bluepy()
+    run.assert_not_called()
