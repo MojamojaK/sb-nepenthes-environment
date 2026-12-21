@@ -136,7 +136,7 @@ healthcheck logs `Rebooting...` and auto_update logs `Rebooting after update...`
 
 - `journalctl -b -1 -n 50`: the last messages before the reset. A log that just stops means a power cut or a hang (systemd runs the 1-minute hardware watchdog).
 - `vcgencmd get_throttled`: anything other than `0x0` means under-voltage or throttling since boot.
-- The cloud side (`nepenthes-cdk`, AWS us-west-2) power-cycles the Pi through its SwitchBot plug when the heartbeat alarm fires. Check the logs of the `NPiPlugOnLambda` function and `aws cloudwatch describe-alarm-history`.
+- The cloud side (`nepenthes_cdk`, AWS us-west-2) turns the Pi's SwitchBot plug **on** after 15 minutes without a heartbeat. It never turns it off, so it can't restart a hung Pi; that is the hardware watchdog's job (1 minute). Cutting the power from the cloud was left out on purpose: a missing heartbeat often means a device out of range, not a hang, and if the "on" after the "off" failed the Pi would stay dark. Check the logs of the `NPiPlugOnLambda` function and `aws cloudwatch describe-alarm-history`.
 
 The Pi has no hardware clock. After an unclean reboot it starts from the last saved time and jumps at the NTP sync, so log timestamps from the two boots can overlap.
 
@@ -147,6 +147,7 @@ The Pi has no hardware clock. After an unclean reboot it starts from the last sa
 - **What counts as new:** a login alerts when its user, key and address haven't been seen together (`data/journal_watch.json`), so the first login after a DHCP change alerts too. sudo alerts unless it is exactly what cron runs.
 - **SwitchBot key:** optional. It only fetches the device list, but can switch every device of the account, so it should not stay on the Pi. After adding or replacing a device, put `SB_TOKEN` and `SB_SECRET_KEY` back into `.env`, restart nepenthes, wait for `Device config refreshed`, and remove them again.
 - **OS:** trixie (Debian 13) is supported. When a Debian release reaches end of life, do a fresh install (see "Fresh install") rather than an in-place release upgrade.
+- **OS updates are manual** (see "OS patching"), about once a month: an unattended upgrade can load the Zero so much that the heartbeat goes stale, and healthcheck would then reboot it in the middle of dpkg.
 - **Dev dependencies stay off the Pi:** crontab sets `UV_NO_DEV=1`, so `uv run`/`uv sync` skip the dev group (pytest etc.). Dependabot alerts with `scope: development` therefore don't affect the Pi.
 - **Secrets:** `.env` and the AWS IoT key/cert in `~/.config/` should be mode 600.
 - **SSH:** key-only. Raspberry Pi Imager sets `ssh_pwauth: false`; root has no password or key.

@@ -48,6 +48,9 @@ def journal(monkeypatch, tmp_path):
     keys.write_text("key 1")
     monkeypatch.setattr(journal_watch, "AUTHORIZED_KEYS", str(keys))
     j.keys = keys
+    j.sudoers = tmp_path / "sudoers.d"
+    j.sudoers.mkdir()
+    monkeypatch.setattr(journal_watch, "ACCOUNT_FILES", [str(j.sudoers), str(tmp_path / "missing")])
     return j
 
 
@@ -188,6 +191,13 @@ def test_changed_and_missing_authorized_keys(watching, notices):
     journal_watch.check(NOW)
     journal_watch.check(NOW)
     assert [kind for kind, *_ in notices] == ["ssh.keys_changed"] * 2
+
+
+def test_changed_account_files_alert_once(watching, notices):
+    (watching.sudoers / "extra").write_text("x")
+    journal_watch.check(NOW)
+    journal_watch.check(NOW)
+    assert notices == [("accounts.changed", str(watching.sudoers), True)]
 
 
 def test_damaged_state_starts_over(watching, notices):

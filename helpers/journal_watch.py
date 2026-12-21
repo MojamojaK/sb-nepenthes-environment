@@ -1,7 +1,7 @@
 """Reads the system journal for SSH logins, sudo use and password changes (healthcheck calls it every minute).
 
 An alert for: a login with a key and address pair not seen before, refused logins, sudo beyond what cron
-runs, a changed password or authorized_keys, a cron script that crashed, and a journal that lost its past. Every other login is still
+runs, a changed password, authorized_keys, account, sudo or sshd file, a cron script that crashed, and a journal that lost its past. Every other login is still
 logged off the Pi, so an intruder who becomes root can't erase it.
 """
 import datetime
@@ -19,6 +19,9 @@ logger = logging.getLogger(__name__)
 
 STATE_PATH = os.path.join(DATA_DIR, "journal_watch.json")
 AUTHORIZED_KEYS = os.path.expanduser("~/.ssh/authorized_keys")
+# Who may log in and use sudo. The user can't read all of them, but may see when they last changed.
+ACCOUNT_FILES = ["/etc/passwd", "/etc/shadow", "/etc/group", "/etc/sudoers", "/etc/sudoers.d",
+                 "/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d"]
 REPEAT = datetime.timedelta(hours=1)  # the same refusal again is not news
 JOURNALCTL = ["journalctl", "--quiet", "--no-pager", "--output=json"]
 SOURCES = ["-t", "sshd", "-t", "sshd-session", "-t", "sudo", "-t", "passwd", "-t", "nepenthes-cron"]
@@ -113,6 +116,21 @@ def _check_keys(state):
     state["keys"] = digest
 
 
+def _check_accounts(state):
+    seen = {}
+    for path in ACCOUNT_FILES:
+        try:
+            info = os.stat(path)
+            seen[path] = [info.st_mtime_ns, info.st_size]
+        except OSError:
+            seen[path] = None
+    before = state.get("accounts", seen)
+    changed = [path for path in ACCOUNT_FILES if path in before and before[path] != seen[path]]
+    if changed:
+        security_alerts.record("accounts.changed", ", ".join(changed))
+    state["accounts"] = seen
+
+
 def _new_entries(cursor, last):
     """Entries after the cursor up to `last`; None when the cursor's own entry is gone.
 
@@ -142,5 +160,6 @@ def check(now=None):
     for entry in entries or []:
         _inspect(_message(entry), entry.get("SYSLOG_IDENTIFIER"), state, now)
     _check_keys(state)
+    _check_accounts(state)
     state["cursor"] = last["__CURSOR"]
     _save(state)
