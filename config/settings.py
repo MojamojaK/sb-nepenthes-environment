@@ -227,6 +227,10 @@ class Settings:
         found = self._active_overrides("plug", alias, now)
         return found[-1]["on"] if found else None
 
+    @property
+    def maintenance_until(self):
+        return self._maintenance_until
+
     def in_maintenance(self, now):
         return self._maintenance_until is not None and now < self._maintenance_until <= now + MAX_AHEAD
 

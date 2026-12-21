@@ -5,6 +5,7 @@ out through Cloudflare with an Access service token. While the Mac can't be reac
 SD card (24 hours of them, oldest dropped first) and are sent oldest first when it is back. The server
 stores a cycle sent twice only once, so sending again after a crash is safe.
 """
+import datetime
 import http.client
 import json
 import logging
@@ -14,7 +15,7 @@ import urllib.parse
 from collections import deque
 
 from config import settings
-from helpers import events
+from helpers import events, security_alerts
 
 logger = logging.getLogger(__name__)
 
@@ -235,6 +236,14 @@ class MacClient:
 
     # Settings
 
+    @staticmethod
+    def _report_change(before, after):
+        """Tell the owner past the Mac too: whoever takes the Mac over could change the settings from there."""
+        security_alerts.record("settings.changed", f"v{before.version} -> v{after.version}", alert=False)
+        if after.maintenance_until != before.maintenance_until and after.in_maintenance(datetime.datetime.now()):
+            security_alerts.record("maintenance.started",
+                                   f"until {after.maintenance_until:%Y-%m-%d %H:%M}: no health checks or updates")
+
     def _fetch_settings(self, conn):
         try:
             res, data = self._request(conn, "GET", "/api/pi/config",
@@ -253,7 +262,8 @@ class MacClient:
             if version != settings.active().version:
                 settings.Settings(doc, version)  # check before it replaces the copy on the card
                 settings.save(doc, version)
-                settings.apply(doc, version)
+                before = settings.active()
+                self._report_change(before, settings.apply(doc, version))
                 logger.info("Settings v%s in use", version)
                 events.record("settings.applied", f"v{version}")
         except OSError as e:

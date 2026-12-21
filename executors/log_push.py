@@ -39,14 +39,14 @@ def on_connection_resumed(connection, return_code, session_present, **kwargs):
 def on_message_received(topic, payload, dup, qos, retain, **kwargs):
     received_all_event.set()
 
-def get_connection_and_connect():
+def get_connection_and_connect(client_id=MQTT_CLIENT_ID, timeout=None):
     mqtt_connection = mqtt_connection_builder.mtls_from_path(
         endpoint=MQTT_ENDPOINT,
         port=MQTT_PORT,
         cert_filepath=MQTT_CERT_PATH,
         pri_key_filepath=MQTT_KEY_PATH,
         ca_filepath=MQTT_CA_PATH,
-        client_id=MQTT_CLIENT_ID,
+        client_id=client_id,
         clean_session=False,
         keep_alive_secs=30,
         on_connection_resumed=on_connection_resumed,
@@ -54,9 +54,9 @@ def get_connection_and_connect():
         on_connection_success=on_connection_success,
         on_connection_failure=on_connection_failure,
         on_connection_closed=on_connection_closed)
-    logger.debug("Connecting to %s with client ID '%s'...", MQTT_ENDPOINT, MQTT_CLIENT_ID)
+    logger.debug("Connecting to %s with client ID '%s'...", MQTT_ENDPOINT, client_id)
     connect_future = mqtt_connection.connect()
-    connect_future.result()
+    connect_future.result(timeout)
     logger.debug("Connected!")
     return mqtt_connection
 

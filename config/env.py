@@ -23,6 +23,8 @@ MQTT_ENDPOINT = os.environ["MQTT_ENDPOINT"]
 MQTT_PORT = int(os.environ.get("MQTT_PORT", "8883"))
 MQTT_CLIENT_ID = os.environ["MQTT_CLIENT_ID"]
 MQTT_TOPIC = os.environ["MQTT_TOPIC"]
+# For security notices: a second client ID that the certificate's policy allows
+MQTT_ALERT_CLIENT_ID = os.environ.get("MQTT_ALERT_CLIENT_ID", "basicPubSub")
 MQTT_CERT_PATH = os.environ["MQTT_CERT_PATH"]
 MQTT_KEY_PATH = os.environ["MQTT_KEY_PATH"]
 MQTT_CA_PATH = os.environ["MQTT_CA_PATH"]
@@ -30,9 +32,10 @@ MQTT_CA_PATH = os.environ["MQTT_CA_PATH"]
 # 1 = send AWS only the heartbeat (the readings go to the Mac)
 MQTT_HEARTBEAT_ONLY = os.environ.get("MQTT_HEARTBEAT_ONLY") == "1"
 
-# SwitchBot API
-SB_TOKEN = os.environ["SB_TOKEN"]
-SB_SECRET_KEY = os.environ["SB_SECRET_KEY"]
+# SwitchBot API. Optional: it only fills in the device list, and the key can switch every device of the
+# account, so leave it out once data/device_config.json is there.
+SB_TOKEN = os.environ.get("SB_TOKEN", "")
+SB_SECRET_KEY = os.environ.get("SB_SECRET_KEY", "")
 
 # Mac server (nepenthes-server). Optional: Mac push stays off unless MAC_INGEST_URL is set.
 MAC_INGEST_URL = os.environ.get("MAC_INGEST_URL", "")

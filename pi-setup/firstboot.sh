@@ -72,8 +72,8 @@ as_user 'crontab -' <<'EOF'
 PATH=/home/kazuki_fujita/.local/bin:/usr/local/bin:/usr/bin:/bin
 UV_NO_DEV=1
 UV_NO_SYNC=1
-* * * * * cd ~/bin/nepenthes && uv run healthcheck.py
-*/30 * * * * cd ~/bin/nepenthes && uv run auto_update.py
+* * * * * cd ~/bin/nepenthes && uv run healthcheck.py || logger -t nepenthes-cron "healthcheck.py failed ($?)"
+*/30 * * * * cd ~/bin/nepenthes && uv run auto_update.py || logger -t nepenthes-cron "auto_update.py failed ($?)"
 EOF
 
 # Secrets no longer needed on the FAT boot partition

@@ -49,6 +49,13 @@ def refresh_config():
     """
     global _config, _last_refresh_time
     _last_refresh_time = time.monotonic()
+    if not SB_TOKEN or not SB_SECRET_KEY:
+        if _config is None:
+            _config = _load_cache()
+        if _config is None:
+            logger.error("No saved device list, and no SwitchBot key to fetch one")
+            _config = {"meters": {"v0": {}}, "plugs": {"v0": {}}}
+        return _config
     try:
         device_list = fetch_devices(SB_TOKEN, SB_SECRET_KEY)
         _config = build_device_config(device_list, allowed_names=allowed_names)
