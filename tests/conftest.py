@@ -1,5 +1,7 @@
 import os
 
+import pytest
+
 # Provide dummy values for required environment variables so that
 # ``config.env`` can be imported during test collection even when no
 # ``.env`` file is present (e.g. in CI).
@@ -17,3 +19,12 @@ _REQUIRED_ENV = {
 
 for key, value in _REQUIRED_ENV.items():
     os.environ.setdefault(key, value)
+
+
+@pytest.fixture(autouse=True)
+def security_outbox(monkeypatch, tmp_path):
+    """No test writes security notices into the real data/ folder."""
+    from helpers import security_alerts
+    path = tmp_path / "security_outbox.jsonl"
+    monkeypatch.setattr(security_alerts, "OUTBOX_PATH", str(path))
+    return path

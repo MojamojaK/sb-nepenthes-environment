@@ -1,3 +1,4 @@
+import datetime
 import json
 import time
 
@@ -173,6 +174,22 @@ def test_new_settings_are_used_and_saved(client, server):
     send(client, 2)
     assert server.requests[-1][2]["If-None-Match"] == '"v3"'
     assert settings.active().version == 3
+
+
+def test_switching_on_maintenance_mode_is_reported_past_the_mac(client, server, security_outbox):
+    doc = settings.factory_default()
+    server.config = FakeResponse(200, json.dumps({"version": 5, "settings": doc}).encode(), '"v5"')
+    send(client, 1)
+    until = datetime.datetime.now().astimezone() + datetime.timedelta(hours=2)
+    doc["maintenance_until"] = until.isoformat()
+    server.config = FakeResponse(200, json.dumps({"version": 6, "settings": doc}).encode(), '"v6"')
+    send(client, 2)
+    server.config = FakeResponse(200, json.dumps({"version": 7, "settings": doc}).encode(), '"v7"')
+    send(client, 3)  # still the same window
+    notices = [json.loads(line) for line in security_outbox.read_text().splitlines()]
+    assert [(n["kind"], n["alert"]) for n in notices] == [
+        ("settings.changed", False), ("settings.changed", False), ("maintenance.started", True), ("settings.changed", False)]
+    assert notices[2]["detail"].startswith(f"until {until:%Y-%m-%d %H:%M}")
 
 
 def test_bad_settings_keep_the_old_ones_and_are_reported_once(client, server):

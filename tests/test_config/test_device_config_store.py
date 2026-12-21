@@ -146,3 +146,21 @@ class TestShouldRefresh:
             "P1": {"MacAddress": "11:22:33:44:55:66"},
         }}}
         assert store.should_refresh(data) is True
+
+
+class TestWithoutKey:
+    @pytest.fixture(autouse=True)
+    def no_key(self, tmp_path):
+        self.cache = tmp_path / "device_config.json"
+        with patch.object(store, "SB_TOKEN", ""), patch.object(store, "_CACHE_PATH", str(self.cache)), \
+                patch.object(store, "fetch_devices") as self.fetch:
+            yield
+        self.fetch.assert_not_called()
+
+    def test_uses_the_saved_list(self):
+        self.cache.write_text('{"meters": {"v0": {"M1": {}}}, "plugs": {"v0": {}}}')
+        assert store.refresh_config()["meters"]["v0"] == {"M1": {}}
+        assert not store.is_refresh_due()
+
+    def test_nothing_saved_gives_an_empty_list(self):
+        assert store.get_config() == {"meters": {"v0": {}}, "plugs": {"v0": {}}}
