@@ -99,7 +99,7 @@ To upgrade:
 
 1. Locally: `uv lock --upgrade && uv sync && uv run pytest`. Check `uv.lock` lists a piwheels `linux_armv6l` wheel for the Pi's Python (cp313) for `awscrt` and `bluepy`.
 2. Optionally test on the Pi in a scratch dir (live `.venv` untouched): `scp pyproject.toml uv.lock pi0:nep-test/` then `ssh pi0 'cd nep-test && ~/.local/bin/uv sync --frozen --no-dev --no-install-project'`. It should take seconds and build nothing.
-3. Commit and push `uv.lock` (ask the user first). `auto_update` pulls and reboots. On restart, healthcheck runs `uv sync` and re-applies `setcap` to `bluepy-helper`.
+3. Commit and push `uv.lock` (ask the user first). `auto_update` announces, installs and reboots. On restart, healthcheck runs `uv sync` and re-applies `setcap` to `bluepy-helper`.
 
 ### Heartbeat / reboot loops
 
@@ -142,6 +142,9 @@ The Pi has no hardware clock. After an unclean reboot it starts from the last sa
 
 ### Security
 
+- **Notices:** `helpers/journal_watch.py` (run by healthcheck every minute, also in maintenance mode) reads the journal for SSH logins, sudo use, password and `authorized_keys` changes, and a cleared journal. `auto_update.py` announces new commits and installs exactly those, only once AWS confirmed the notice: new code can't hide its own arrival. If AWS IoT is broken, updates therefore stop; fix it, or update by hand (`git pull`, `sudo reboot`). `helpers/security_alerts.py` queues notices in `data/security_outbox.jsonl` and sends them over MQTT (`security_alert` = tell the owner, `security_log` = only store; nepenthes_cdk handles both) and to the Mac server as `security.*` events.
+- **What counts as new:** a login alerts when its user, key and address haven't been seen together (`data/journal_watch.json`), so the first login after a DHCP change alerts too. sudo alerts unless it is exactly what cron runs.
+- **SwitchBot key:** optional. It only fetches the device list, but can switch every device of the account, so it should not stay on the Pi. After adding or replacing a device, put `SB_TOKEN` and `SB_SECRET_KEY` back into `.env`, restart nepenthes, wait for `Device config refreshed`, and remove them again.
 - **OS:** trixie (Debian 13) is supported. When a Debian release reaches end of life, do a fresh install (see "Fresh install") rather than an in-place release upgrade.
 - **Dev dependencies stay off the Pi:** crontab sets `UV_NO_DEV=1`, so `uv run`/`uv sync` skip the dev group (pytest etc.). Dependabot alerts with `scope: development` therefore don't affect the Pi.
 - **Secrets:** `.env` and the AWS IoT key/cert in `~/.config/` should be mode 600.

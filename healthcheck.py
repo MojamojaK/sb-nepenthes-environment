@@ -9,10 +9,10 @@ import time
 from config.paths import DATA_DIR
 from config.env import NEPENTHES_SCRIPT_PATH, BT_INTERFACE, MAC_SETTINGS
 from config.settings import maintenance_now
-from helpers import events
+from helpers import events, journal_watch, security_alerts
 from helpers.logger import setup_logger
 
-logger = setup_logger("healthcheck")
+logger = setup_logger("healthcheck", max_bytes=2_000_000, packages=("helpers", "executors"))
 
 MAINTANECE_MODE = False
 # MAINTANECE_MODE = True
@@ -189,7 +189,17 @@ def _reenable_bluetooth():
     _disable_bluetooth()
     _enable_bluetooth()
 
+def _watch_security():
+    """Also in maintenance mode, which an intruder could switch on. Must never stop the health check."""
+    try:
+        journal_watch.check()
+    except Exception:
+        logger.exception("Can't check the journal")
+    security_alerts.flush()
+
+
 def main():
+    _watch_security()
     if MAINTANECE_MODE:
         return
     if MAC_SETTINGS and maintenance_now():

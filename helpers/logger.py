@@ -6,11 +6,14 @@ import threading
 from config.paths import DATA_DIR
 
 
-def setup_logger(name, debug_minutes=0, packages=()):
+def setup_logger(name, debug_minutes=0, packages=(), max_bytes=0):
     """Log to data/<name>.log and stdout.
 
     ``packages`` (e.g. "drivers") also write their module loggers there at INFO;
     otherwise only WARNING and above reach stderr through logging's fallback.
+
+    ``max_bytes`` rotates by size, for scripts cron starts afresh: hourly rotation counts from the file's
+    last change, so a file written every minute would never rotate.
     """
     logger = logging.getLogger(name)
     if debug_minutes > 0:
@@ -24,9 +27,10 @@ def setup_logger(name, debug_minutes=0, packages=()):
     log_path = os.path.join(DATA_DIR, f"{name}.log")
     os.makedirs(DATA_DIR, exist_ok=True)
 
-    file_handler = logging.handlers.TimedRotatingFileHandler(
-        log_path, when="H", backupCount=2
-    )
+    if max_bytes:
+        file_handler = logging.handlers.RotatingFileHandler(log_path, maxBytes=max_bytes, backupCount=2)
+    else:
+        file_handler = logging.handlers.TimedRotatingFileHandler(log_path, when="H", backupCount=2)
     file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
 
     stream_handler = logging.StreamHandler()

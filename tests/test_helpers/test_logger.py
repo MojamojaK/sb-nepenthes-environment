@@ -91,3 +91,11 @@ class TestPackageLoggers:
                 h.flush()
         assert "from a module" in (tmp_path / "test_pkg_app.log").read_text()
         assert logging.getLogger("test_pkg").propagate is False
+
+
+def test_max_bytes_rotates_by_size(tmp_path):
+    with patch("helpers.logger.DATA_DIR", str(tmp_path)):
+        logger = setup_logger("test_by_size", max_bytes=200)
+        for i in range(30):
+            logger.info("line %d", i)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["test_by_size.log", "test_by_size.log.1", "test_by_size.log.2"]

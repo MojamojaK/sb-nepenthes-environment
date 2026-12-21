@@ -60,7 +60,7 @@ Edit `.env` with your deployment values:
 | `MQTT_CERT_PATH` | Path to device certificate from step 3 |
 | `MQTT_KEY_PATH` | Path to private key from step 3 |
 | `MQTT_CA_PATH` | Path to root CA from step 3 |
-| `SB_TOKEN` | [SwitchBot API](https://github.com/OpenWonderLabs/SwitchBotAPI#getting-started) token (find in SwitchBot app > Profile > Preferences > Developer Options) |
+| `SB_TOKEN` | Optional once `data/device_config.json` exists; see "Security" in CLAUDE.md. [SwitchBot API](https://github.com/OpenWonderLabs/SwitchBotAPI#getting-started) token (find in SwitchBot app > Profile > Preferences > Developer Options) |
 | `SB_SECRET_KEY` | SwitchBot API secret key (same location as token) |
 | `NEPENTHES_SCRIPT_PATH` | Absolute path to nepenthes.py (e.g. `~/bin/nepenthes/nepenthes.py`) |
 | `BT_INTERFACE` | Bluetooth adapter (default: hci0) |
@@ -80,8 +80,8 @@ Add the following entries (adjust the `PATH` to include the directory where `uv`
 PATH=/home/<YOUR_USERNAME>/.local/bin:/usr/local/bin:/usr/bin:/bin
 UV_NO_DEV=1
 UV_NO_SYNC=1
-* * * * * cd ~/bin/nepenthes && uv run healthcheck.py
-*/30 * * * * cd ~/bin/nepenthes && uv run auto_update.py
+* * * * * cd ~/bin/nepenthes && uv run healthcheck.py || logger -t nepenthes-cron "healthcheck.py failed ($?)"
+*/30 * * * * cd ~/bin/nepenthes && uv run auto_update.py || logger -t nepenthes-cron "auto_update.py failed ($?)"
 ```
 
 - `UV_NO_DEV=1` keeps dev-only packages (pytest, etc.) off the Pi. `uv run` and the healthcheck's `uv sync` inherit it
@@ -144,7 +144,7 @@ Note: `bluepy` is a Linux-only dependency and will not be installed on macOS. Th
 
 ### Logs
 
-Log files are stored in the `data/` directory, rotating hourly and keeping 3 files each.
+Log files are stored in the `data/` directory. nepenthes' two rotate hourly, the cron scripts' two by size (1-2 MB); 3 files are kept of each.
 
 | File | Contents |
 |---|---|
