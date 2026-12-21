@@ -6,7 +6,7 @@ import datetime
 import json
 import time
 
-from config.paths import DATA_DIR
+from config.paths import DATA_DIR, ROOT_BLUEPY_HELPER
 from config.env import NEPENTHES_SCRIPT_PATH, BT_INTERFACE, MAC_SETTINGS
 from config.settings import maintenance_now
 from helpers import events, journal_watch, security_alerts
@@ -148,6 +148,8 @@ def _uv_sync():
 
 def _setcap_bluepy():
     """Grant BLE capabilities to bluepy-helper after uv sync."""
+    if os.path.exists(ROOT_BLUEPY_HELPER):
+        return  # root gave that one its rights; sudo no longer allows setcap
     project_dir = os.path.dirname(os.path.abspath(__file__))
     venv_dir = os.path.join(project_dir, ".venv")
     result = subprocess.run(

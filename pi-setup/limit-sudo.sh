@@ -44,6 +44,9 @@ cat >"$tmp" <<EOF
 Defaults:$U timestamp_timeout=0
 $U ALL=(root) NOPASSWD: /usr/sbin/reboot "", /usr/sbin/setcap cap_net_raw\\,cap_net_admin+eip $P/.venv/lib/python3.[0-9][0-9]/site-packages/bluepy/bluepy-helper, /usr/bin/hciconfig hci[0-9] up, /usr/bin/hciconfig hci[0-9] down
 EOF
+# With root's own copy of bluepy-helper (harden-pi.sh) nothing the user can write needs setcap any more.
+ROOT_HELPER=/usr/local/lib/nepenthes/bluepy-helper
+[ ! -x "$ROOT_HELPER" ] || sed -i 's#, /usr/sbin/setcap [^ ]* [^ ]*bluepy-helper##' "$tmp"
 visudo -cf "$tmp"
 
 # Other files that give passwordless sudo for everything (Raspberry Pi Imager / cloud-init
@@ -71,7 +74,9 @@ visudo -c >/dev/null
 as_user() { runuser -u "$U" -- "$@" </dev/null; }
 helper=$(find "$P/.venv" -name bluepy-helper 2>/dev/null | head -1)
 [ -n "$helper" ] || { echo "no bluepy-helper under $P/.venv"; false; }
-for c in "reboot" "setcap cap_net_raw,cap_net_admin+eip $helper" "hciconfig hci0 down" "hciconfig hci0 up"; do
+cmds=("reboot" "hciconfig hci0 down" "hciconfig hci0 up")
+[ -x "$ROOT_HELPER" ] || cmds+=("setcap cap_net_raw,cap_net_admin+eip $helper")
+for c in "${cmds[@]}"; do
   # shellcheck disable=SC2086
   as_user sudo -n -l $c >/dev/null || { echo "cron could no longer run: sudo $c"; false; }
   echo "ok, no password needed: sudo $c"
