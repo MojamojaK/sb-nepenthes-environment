@@ -113,6 +113,34 @@ class TestOverrides:
         assert s.plug_override("N. Pump", self.now) is None
         assert s.plug_override("N. Fogger", self.now + datetime.timedelta(hours=1)) is None
 
+    def test_thaw_until_it_ends(self):
+        s = with_override(self.now, type="thaw", target="cooling")
+        assert s.thaw_forced(self.now)
+        assert not s.thaw_forced(self.now + datetime.timedelta(hours=1))
+        assert not Settings(factory_default()).thaw_forced(self.now)
+        doc = factory_default()
+        doc["overrides"] = [{"id": "a", "type": "thaw", "target": "cooling", "until": until(self.now, days=30)}]
+        assert not Settings(doc).thaw_forced(self.now)
+
+    @pytest.mark.parametrize("change,message", [
+        ({}, None),
+        ({"target": "pump"}, "overrides[0].target: must be cooling"),
+        ({"on": True}, "overrides[0]: must have exactly id, target, type, until"),
+        ({"until": None}, "overrides[0]: must have exactly id, target, type, until"),
+        ({"until": "2026-12-22T09:00:00"}, "overrides[0].until: must have an offset"),
+        ({"type": "melt"}, "overrides[0].type: must be plug, shift or thaw"),
+    ])
+    def test_thaw_rules_shared_with_the_server(self, change, message):
+        thaw = {"id": "t1", "type": "thaw", "target": "cooling", "until": "2026-12-22T09:00:00Z", **change}
+        doc = factory_default()
+        doc["overrides"] = [{k: v for k, v in thaw.items() if v is not None}]
+        if message is None:
+            Settings(doc)
+            return
+        with pytest.raises(SettingsError) as e:
+            Settings(doc)
+        assert str(e.value) == message
+
     def test_an_end_too_far_ahead_is_ignored(self):
         doc = factory_default()
         doc["overrides"] = [{"id": "a", "type": "plug", "target": "N. Heater", "on": True, "until": until(self.now, days=30)}]

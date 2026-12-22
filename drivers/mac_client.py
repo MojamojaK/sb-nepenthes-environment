@@ -25,6 +25,9 @@ MAX_QUEUED = 1440       # 24 hours at one a minute
 TRIM_SLACK = 60         # rewrite the queue file only once it is this much over
 MAX_BATCHES = 10        # per run, so a long queue can't keep the radio busy
 EVENTS_PER_REQUEST = 200
+# Additions to the settings this Pi understands. The server offers them only after it has seen this: a document
+# with something unknown in it would be refused whole.
+SETTINGS_SUPPORT = {"Nepenthes-Settings": "thaw"}
 
 
 class Unreachable(Exception):
@@ -247,7 +250,7 @@ class MacClient:
     def _fetch_settings(self, conn):
         try:
             res, data = self._request(conn, "GET", "/api/pi/config",
-                                      headers={"If-None-Match": self._etag} if self._etag else None)
+                                      headers={**SETTINGS_SUPPORT, **({"If-None-Match": self._etag} if self._etag else {})})
         except Refused as e:
             logger.error("Mac server refused the settings request: %s", e)
             return

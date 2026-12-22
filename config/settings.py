@@ -132,8 +132,12 @@ def _override(o, field):
         if o["target"] not in MAX_SHIFT:
             _fail(f"{field}.target", "must be temperature or humidity")
         _number(o["delta"], f"{field}.delta", -MAX_SHIFT[o["target"]], MAX_SHIFT[o["target"]])
+    elif o.get("type") == "thaw":
+        _keys(o, field, ["id", "type", "target", "until"])
+        if o["target"] != "cooling":
+            _fail(f"{field}.target", "must be cooling")
     else:
-        _fail(f"{field}.type", "must be plug or shift")
+        _fail(f"{field}.type", "must be plug, shift or thaw")
     if not isinstance(o["id"], str) or not 1 <= len(o["id"]) <= 64:
         _fail(f"{field}.id", "must be a short string")
     return {**o, "until": _until(o["until"], f"{field}.until")}
@@ -226,6 +230,10 @@ class Settings:
         """True or False while the plug is overridden, else None. The newest override wins."""
         found = self._active_overrides("plug", alias, now)
         return found[-1]["on"] if found else None
+
+    def thaw_forced(self, now):
+        """True while the owner has the thermal plugs paused so that frozen coolant can thaw."""
+        return bool(self._active_overrides("thaw", "cooling", now))
 
     @property
     def maintenance_until(self):
