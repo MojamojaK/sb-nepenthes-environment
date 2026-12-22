@@ -44,6 +44,11 @@ MAC_CF_ACCESS_CLIENT_SECRET = os.environ.get("MAC_CF_ACCESS_CLIENT_SECRET", "")
 # 1 = also take the settings from there
 MAC_SETTINGS = os.environ.get("MAC_SETTINGS") == "1"
 
+# key-watch on Cloudflare: the loop reports in, so a dead or hung nepenthes is noticed. Optional.
+# The URL ends in /beat. The token (keyward's beat-nepenthes-pi) only lets the Pi report in.
+KEY_WATCH_URL = os.environ.get("KEY_WATCH_URL", "")
+KEY_WATCH_TOKEN = os.environ.get("KEY_WATCH_TOKEN", "")
+
 # System
 NEPENTHES_SCRIPT_PATH = os.environ["NEPENTHES_SCRIPT_PATH"]
 BT_INTERFACE = os.environ.get("BT_INTERFACE", "hci0")

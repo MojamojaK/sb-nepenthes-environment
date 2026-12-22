@@ -67,6 +67,7 @@ Edit `.env` with your deployment values:
 | `MQTT_HEARTBEAT_ONLY` | `1` = send AWS only the heartbeat |
 | `MAC_INGEST_URL` | Optional. The Mac server's ingest URL (`https://<host>/api/pi/ingest`, from nepenthes-server). Nothing is sent there while it's empty |
 | `MAC_CF_ACCESS_CLIENT_ID` / `MAC_CF_ACCESS_CLIENT_SECRET` | The Cloudflare Access service token for the Pi. nepenthes-server's `scripts/connect-pi.sh` fills in all three |
+| `KEY_WATCH_URL` / `KEY_WATCH_TOKEN` | Optional. key-watch's `/beat` address and the Pi's beat token (from keyward). nepenthes reports in every 5 minutes after a finished cycle; key-watch tells the owner after 20 minutes of silence |
 | `MAC_SETTINGS` | `1` = also take schedules, overrides and maintenance mode from nepenthes-server |
 
 ### 5. Cron Jobs
