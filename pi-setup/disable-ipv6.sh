@@ -2,7 +2,7 @@
 # Turn IPv6 off on the Pi's Wi-Fi and keep it off across reboots (2026-12-19 security review, risk 13).
 # NetworkManager already ignores IPv6 on this Pi, but the kernel still took a public address built
 # from the MAC from the router's adverts, and sshd listened on it. The Pi needs only IPv4
-# (static <PI_ADDRESS>, gateway <ROUTER_ADDRESS>).
+# (a static address, see network-config).
 #
 #   sudo bash pi-setup/disable-ipv6.sh          # turn IPv6 off on wlan0
 #   sudo bash pi-setup/disable-ipv6.sh --undo   # turn it back on

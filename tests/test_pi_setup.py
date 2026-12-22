@@ -27,3 +27,14 @@ def test_a_failed_setup_leaves_no_secrets_on_the_boot_partition(tmp_path, works)
     assert kept.exists() is not works
     if not works:
         assert kept.stat().st_mode & 0o077 == 0
+
+
+def test_the_crontab_it_writes():
+    text = next(p for p in SCRIPTS if p.name == "firstboot.sh").read_text()
+    block = text[text.index("as_user 'crontab -' <<EOF"):]
+    block = block[:block.index("\nEOF\n") + 5].replace("as_user 'crontab -'", "cat")
+    crontab = subprocess.run(["bash", "-c", f"H=/home/me\n{block}"], capture_output=True, text=True).stdout.splitlines()
+    assert crontab[:3] == ["PATH=/home/me/.local/bin:/usr/local/bin:/usr/bin:/bin", "UV_NO_DEV=1", "UV_NO_SYNC=1"]
+    assert crontab[3] == ('* * * * * cd ~/bin/nepenthes && uv run healthcheck.py || '
+                          'logger -t nepenthes-cron "healthcheck.py failed ($?)"')
+    assert crontab[4].startswith("*/30 * * * * cd ~/bin/nepenthes && uv run auto_update.py ||")

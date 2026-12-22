@@ -12,7 +12,7 @@
 #      3:  sudo cp -p /etc/fstab.before-harden /etc/fstab
 set -euo pipefail
 
-U=${1:-<PI_USER>}
+U=${1:-${SUDO_USER:?which user? sudo bash $0 <user>}}
 [ "$(id -u)" = 0 ] || { echo "Run as root: sudo bash $0"; exit 1; }
 P=$(getent passwd "$U" | cut -d: -f6)/bin/nepenthes
 grep -q ROOT_BLUEPY_HELPER "$P/config/paths.py" || { echo "STOP: update $P first, this code doesn't know the new helper"; exit 1; }

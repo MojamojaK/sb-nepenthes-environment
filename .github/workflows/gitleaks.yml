@@ -39,5 +39,6 @@ jobs:
           set -euo pipefail
           if [ "$EVENT" = pull_request ]; then range="$PR_BASE..$PR_HEAD"
           elif [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] && git cat-file -e "$BEFORE" 2>/dev/null; then range="$BEFORE..$AFTER"
-          else range="-1 $AFTER"; fi
-          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts="$range" .
+          else range="$(git merge-base origin/main "$AFTER")..$AFTER"; fi  # a new branch: all its commits
+          # -m: without it, git shows no changes for a merge commit, and gitleaks would skip it
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts="-m $range" .
