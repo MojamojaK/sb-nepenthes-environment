@@ -1,4 +1,5 @@
 import json
+import os
 
 import pytest
 
@@ -29,8 +30,12 @@ class FakeServer:
 
 
 @pytest.fixture
-def server(monkeypatch):
+def server(monkeypatch, tmp_path):
     s = FakeServer()
+    s.watched = tmp_path / "watch_ok.json"
+    s.watched.touch()
+    monkeypatch.setattr(key_watch, "WATCH_OK_PATH", str(s.watched))
+    monkeypatch.setattr(key_watch, "_unwatched", False)
     monkeypatch.setattr(key_watch.http.client, "HTTPSConnection", s)
     monkeypatch.setattr(key_watch, "KEY_WATCH_URL", "https://watch.example.com/beat")
     monkeypatch.setattr(key_watch, "KEY_WATCH_TOKEN", "t0ken")
@@ -99,3 +104,16 @@ def test_failure_is_logged_once_and_never_raises(server, monkeypatch, caplog, pr
     monkeypatch.setattr(key_watch, "KEY_WATCH_URL", "https://watch.example.com")
     beat()
     assert "takes the beats again" in caplog.text and server.requests[-1][1] == "/beat"
+
+
+def test_no_beat_while_nobody_watches_the_logins(server, caplog):
+    """Whoever stops cron stops the alerts and the restarts; key-watch has to notice."""
+    os.utime(server.watched, (1, 1))
+    beat()
+    server.watched.unlink()
+    beat()
+    assert server.requests == []
+    assert len([r for r in caplog.records if "watch the logins" in r.message]) == 1
+    server.watched.touch()
+    beat()
+    assert len(server.requests) == 1

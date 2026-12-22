@@ -13,6 +13,16 @@ S=/boot/firmware/nepenthes-setup
 P=$H/bin/nepenthes
 as_user() { runuser -l "$U" -c "$1"; }
 
+# If a step fails, the secrets must not stay on the boot partition, which any computer can read. Kept for root, to
+# try again: mv /root/nepenthes-setup /boot/firmware/ && bash /boot/firmware/nepenthes-setup/setup.sh
+keep_secrets_private() {
+  [ -d "$S" ] || return 0
+  rm -rf /root/nepenthes-setup
+  cp -r "$S" /root/nepenthes-setup && chmod -R go= /root/nepenthes-setup && rm -rf "$S"
+  echo "NEPENTHES SETUP FAILED; the secrets are in /root/nepenthes-setup now"
+}
+trap keep_secrets_private EXIT
+
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y git tmux libcap2-bin bluez libglib2.0-0t64 curl rfkill
 usermod -aG bluetooth "$U"
@@ -63,6 +73,12 @@ fi
 # No IPv6 on wlan0: the kernel takes a public address from the router's adverts even though
 # NetworkManager ignores IPv6, and sshd would listen on it. The Pi needs only IPv4.
 bash "$P/pi-setup/disable-ipv6.sh" || echo "WARNING: IPv6 NOT turned off; run sudo bash ~/bin/nepenthes/pi-setup/disable-ipv6.sh"
+
+# Root's own bluepy-helper, no rpcbind, and a boot partition only root can read
+bash "$P/pi-setup/harden-pi.sh" "$U" || echo "WARNING: NOT hardened; run sudo bash ~/bin/nepenthes/pi-setup/harden-pi.sh"
+
+# Services this Pi doesn't need
+bash "$P/pi-setup/trim-services.sh" || echo "WARNING: services NOT trimmed; run sudo bash ~/bin/nepenthes/pi-setup/trim-services.sh"
 
 # Fresh heartbeat so the first healthcheck runs give nepenthes a few minutes before judging it stale
 as_user "echo '{\"timestamp\": \"'\$(date +%Y-%m-%dT%H:%M:%S.%6N)'\"}' > $P/data/heartbeat.json"

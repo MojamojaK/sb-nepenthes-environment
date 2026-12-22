@@ -56,6 +56,7 @@ class MacClient:
         self._wake = threading.Event()
         self._thread = None
         self._etag = None
+        self._too_far_ahead = None
         self._reachable = None
 
     # ── Called by the control loop ──────────────────────────────────────────
@@ -216,7 +217,8 @@ class MacClient:
             if not os.path.exists(sending):
                 if not os.path.exists(events.EVENTS_PATH):
                     return
-                os.replace(events.EVENTS_PATH, sending)
+                with events.locked():  # nobody may still be writing to it
+                    os.replace(events.EVENTS_PATH, sending)
             batch = []
             with open(sending, encoding="utf-8") as f:
                 for line in f:
@@ -263,7 +265,8 @@ class MacClient:
             if isinstance(version, bool) or not isinstance(version, int):
                 raise ValueError("version: must be a whole number")
             if version != settings.active().version:
-                settings.Settings(doc, version)  # check before it replaces the copy on the card
+                # Check before it replaces the copy on the card
+                settings.Settings(doc, version).check_ahead(datetime.datetime.now())
                 settings.save(doc, version)
                 before = settings.active()
                 self._report_change(before, settings.apply(doc, version))
@@ -271,6 +274,12 @@ class MacClient:
                 events.record("settings.applied", f"v{version}")
         except OSError as e:
             logger.error("Can't save settings, trying again: %s", e)
+            return
+        except settings.TooFarAhead as e:
+            if etag != self._too_far_ahead:  # once per version; asked for again every minute
+                logger.error("Settings v%s refused for now: %s", version, e)
+                events.record("settings.rejected", f"{e}"[:500])
+            self._too_far_ahead = etag
             return
         except (ValueError, KeyError, TypeError) as e:
             logger.error("Settings refused, keeping v%s: %s", settings.active().version, e)

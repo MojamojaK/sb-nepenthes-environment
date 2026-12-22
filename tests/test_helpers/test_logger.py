@@ -99,3 +99,17 @@ def test_max_bytes_rotates_by_size(tmp_path):
         for i in range(30):
             logger.info("line %d", i)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["test_by_size.log", "test_by_size.log.1", "test_by_size.log.2"]
+
+
+def test_a_card_that_takes_no_files_does_not_stop_the_control(tmp_path, capsys):
+    (tmp_path / "file").write_text("")
+    with patch("helpers.logger.DATA_DIR", str(tmp_path / "file")):
+        logger = setup_logger("test_no_card")
+        assert setup_data_logger("test_no_card").handlers == []
+    assert [type(h).__name__ for h in logger.handlers] == ["StreamHandler"]
+
+
+def test_a_failure_can_still_be_read_days_later(tmp_path):
+    with patch("helpers.logger.DATA_DIR", str(tmp_path)):
+        assert setup_logger("test_kept").handlers[0].backupCount == 168
+        assert setup_data_logger("test_kept").handlers[0].backupCount == 48

@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 OUTBOX_PATH = os.path.join(DATA_DIR, "security_outbox.jsonl")
 MAX_BYTES = 200_000      # AWS away for long: keep the oldest notices, which show how it began
 MAX_DETAIL = 300
+FULL = "notices.dropped"
 BATCH = 50               # an AWS IoT message may hold 128 KB
 RETRY_AFTER = 300        # seconds; don't slow healthcheck down every minute while the network is away
 
@@ -44,7 +45,7 @@ class _Locked:
 
 def _read(path):
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             lines = f.read().splitlines()
     except FileNotFoundError:
         return []
@@ -66,7 +67,10 @@ def record(kind, detail, alert=True):
             if any(n.get("kind") == kind and n.get("detail") == detail for n in waiting):
                 return  # already on its way
             if waiting and os.path.getsize(OUTBOX_PATH) > MAX_BYTES:
-                return
+                # Say once that something is missing, instead of dropping it silently
+                if any(n.get("kind") == FULL for n in waiting):
+                    return
+                kind, detail, alert = FULL, "Too many notices are waiting: later ones are only in the Pi's own logs", True
             with open(OUTBOX_PATH, "a", encoding="utf-8") as f:
                 f.write(json.dumps({"at": datetime.datetime.now().astimezone().isoformat(),
                                     "kind": kind, "detail": detail, "alert": alert}) + "\n")

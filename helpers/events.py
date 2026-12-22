@@ -3,7 +3,9 @@
 nepenthes, healthcheck and auto_update are separate processes, so events go through a small file that
 the Mac client (drivers/mac_client.py) sends and clears. Nothing here may raise.
 """
+import contextlib
 import datetime
+import fcntl
 import json
 import logging
 import os
@@ -20,6 +22,14 @@ REPEAT = datetime.timedelta(minutes=10)
 _last_toggles = {}
 
 
+@contextlib.contextmanager
+def locked():
+    """Between processes: an event written while the file is being taken away would be lost."""
+    with open(EVENTS_PATH + ".lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
 def record(kind, detail):
     if not MAC_INGEST_URL:
         return
@@ -27,7 +37,7 @@ def record(kind, detail):
         if os.path.exists(EVENTS_PATH) and os.path.getsize(EVENTS_PATH) > MAX_BYTES:
             return
         line = json.dumps({"at": datetime.datetime.now().astimezone().isoformat(), "kind": kind, "detail": detail})
-        with open(EVENTS_PATH, "a") as f:
+        with locked(), open(EVENTS_PATH, "a") as f:
             f.write(line + "\n")
     except OSError as e:
         logger.error("Can't record event %s: %s", kind, e)

@@ -22,7 +22,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.13"  # what the Pi runs
 
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev
@@ -31,4 +31,4 @@ jobs:
         run: uv sync --dev
 
       - name: Run tests with coverage
-        run: uv run pytest --cov-fail-under=100
+        run: uv run pytest --cov=healthcheck --cov=auto_update --cov-fail-under=100

@@ -220,3 +220,26 @@ def test_refusals_name_the_field(path, value, field):
     with pytest.raises(SettingsError) as e:
         Settings(doc)
     assert str(e.value).startswith(field + ":")
+
+
+def test_ends_must_be_within_a_day():
+    now = datetime.datetime.now()
+    doc = settings.factory_default()
+    doc["maintenance_until"] = until(now, hours=24)
+    doc["overrides"] = [{"id": "a", "type": "plug", "target": "N. Pump", "on": True, "until": until(now, hours=-5)}]
+    Settings(doc).check_ahead(now)
+    doc["overrides"][0]["until"] = until(now, hours=25)
+    with pytest.raises(settings.TooFarAhead, match=r"^overrides\[0\]\.until: must be within 24 hours$"):
+        Settings(doc).check_ahead(now)
+    doc["overrides"] = []
+    doc["maintenance_until"] = until(now, hours=25)
+    with pytest.raises(settings.TooFarAhead, match="^maintenance_until: must be within 24 hours$"):
+        Settings(doc).check_ahead(now)
+
+
+@pytest.mark.parametrize("date", ["0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-14:00"])
+def test_a_date_beyond_the_calendar_is_a_refusal_not_a_crash(date):
+    doc = settings.factory_default()
+    doc["maintenance_until"] = date
+    with pytest.raises(settings.SettingsError):
+        Settings(doc)

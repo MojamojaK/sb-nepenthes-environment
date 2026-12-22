@@ -342,3 +342,23 @@ def test_start_says_how_long_after_boot(server, tmp_path, monkeypatch, uptime, d
     events.record_start()
     with real(events.EVENTS_PATH) as f:
         assert json.loads(f.read())["detail"] == detail
+
+
+def test_maintenance_that_would_start_later_is_refused(client, server, security_outbox):
+    """It used to be accepted without an alert, and to switch the health checks off a day later."""
+    doc = settings.factory_default()
+    doc["maintenance_until"] = (datetime.datetime.now().astimezone() + datetime.timedelta(hours=48)).isoformat()
+    server.config = FakeResponse(200, json.dumps({"version": 8, "settings": doc}).encode(), '"v8"')
+    for n in range(3):
+        send(client, n)
+    assert settings.active().version == 0
+    assert "If-None-Match" not in server.requests[-1][2]  # perhaps only our clock is behind: ask again
+    assert [e["kind"] for e in events_waiting(server)].count("settings.rejected") == 1
+
+
+def events_waiting(server):
+    try:
+        with open(events.EVENTS_PATH) as f:
+            return server.events + [json.loads(line) for line in f]
+    except FileNotFoundError:
+        return server.events
