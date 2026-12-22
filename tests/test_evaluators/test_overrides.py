@@ -85,7 +85,7 @@ def test_forced_thaw_gives_what_a_detected_freeze_gives():
     with patch("evaluators.cooler_heater.check_cooler_frozen", return_value=False) as detector:
         forced = evaluate_desired_cooler_states(NOW, hot)
         detector.assert_called_once()  # it goes on as usual
-    assert not any(p["Desired"]["Switch"] for p in forced["plugs"]["v0"].values())
+    assert {a for a, p in forced["plugs"]["v0"].items() if p["Desired"]["Switch"]} == {pump_alias}  # still cooling
     assert (detected.pop("cooler_frozen"), detected.pop("thaw_forced")) == (True, False)
     assert (forced.pop("cooler_frozen"), forced.pop("thaw_forced")) == (False, True)
     assert forced == detected
@@ -120,4 +120,31 @@ def test_fogger_override_keeps_the_power_check():
     override(("N. Fogger", True))
     assert calculate_desired_fogger_state(NOW, d) is True
     d["plugs"]["v0"]["N. Fogger"]["Power"] = 0.0
-    assert calculate_desired_fogger_state(NOW, d) is False
+    with patch("evaluators.fogger.NO_POWER_FOR", 0):
+        assert calculate_desired_fogger_state(NOW, d) is False
+
+
+@pytest.mark.parametrize("frozen", [True, False])
+def test_the_pump_outlasts_a_cooler_in_a_pause_too(frozen):
+    """A cooler whose plug refuses would otherwise run without flow."""
+    if not frozen:
+        thaw()
+    with patch("evaluators.cooler_heater.check_cooler_frozen", return_value=frozen):
+        assert desired(data(on=(pump_alias, "N. Peltier Upper")))[pump_alias] is True
+        assert desired(data(on=(pump_alias,)))[pump_alias] is False
+        assert desired(data(on=("N. Peltier Upper",)))[pump_alias] is False  # a pause never starts it
+
+
+def test_nothing_heats_above_the_limit_or_blind():
+    override(("N. Heater", True), ("N. UV", True))
+    assert desired(data(temperature=29.9, on=(pump_alias,)))["N. Heater"] is True
+    for d in (data(temperature=30.0, on=(pump_alias,)), data(on=(pump_alias,))):
+        if d["meters"]["v0"]["N. Meter 1"]["Temperature"] < 30:
+            d["meters"]["v0"] = {a: {"Valid": False} for a in d["meters"]["v0"]}
+        result = desired(d)
+        assert result["N. Heater"] is False and result["N. UV"] is False
+
+
+def test_the_lamp_keeps_its_hours_above_the_limit():
+    result = evaluate_desired_cooler_states(NOW.replace(hour=10), data(temperature=31, on=(pump_alias,)))
+    assert result["plugs"]["v0"]["N. UV"]["Desired"]["Switch"] is True

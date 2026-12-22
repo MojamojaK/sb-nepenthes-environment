@@ -2,8 +2,9 @@ import json
 import logging
 import os
 import datetime
+import time
 
-from config.device_aliases import cooler_aliases
+from helpers.state_file import set_aside, write_json
 
 logger = logging.getLogger(__name__)
 
@@ -33,23 +34,47 @@ def _detection_minutes(active_cooler_count: int) -> int:
     )
 
 
+# A longer gap between two looks (a reboot, a power cut) starts the measurement over (seconds).
+MAX_GAP = 300
+
+_last_look = None    # monotonic
+_last_meters = None
+
+
 def _load_state(state_path: str) -> dict:
     try:
         with open(state_path, "r") as f:
-            return json.load(f)
-    except (OSError, json.JSONDecodeError):
+            state = json.load(f)
+        for key in ("frozen_at", "cooling_started_at"):
+            if state.get(key) is not None:
+                datetime.datetime.fromisoformat(state[key])
+        float(state.get("cooling_start_temp", 0))
+        return state
+    except OSError:
+        return {}
+    except (ValueError, TypeError, AttributeError) as e:
+        set_aside(state_path, e)
         return {}
 
 
 def _save_state(state_path: str, state: dict) -> None:
-    try:
-        directory = os.path.dirname(state_path)
-        if directory:
-            os.makedirs(directory, exist_ok=True)
-        with open(state_path, "w") as f:
-            json.dump(state, f)
-    except OSError:
-        logger.warning("Failed to save cooler frozen state to %s", state_path)
+    write_json(state_path, state)
+
+
+def note_meters(meters, state_path: str = DEFAULT_STATE_PATH) -> None:
+    """Call before every check, with the names of the live meters.
+
+    The check compares the warmest reading with an older one. That says nothing about the coolant when nobody
+    looked in between, or when another set of meters is being read: a meter coming back 3 degrees warmer looked
+    like a freeze. Then the measurement starts over; a thaw pause that is already running goes on.
+    """
+    global _last_look, _last_meters
+    now, meters = time.monotonic(), sorted(meters)
+    broken = _last_look is None or now - _last_look > MAX_GAP or meters != _last_meters
+    _last_look, _last_meters = now, meters
+    if broken and "cooling_started_at" in _load_state(state_path):
+        logger.info("Cooler freeze check starts over (first look, a gap, or other meters)")
+        _save_state(state_path, {})
 
 
 def check_cooler_frozen(
@@ -64,7 +89,8 @@ def check_cooler_frozen(
     dropped after a detection window (which varies with the number of active
     coolers) the coolant is assumed frozen and a thaw pause of
     ``FROZEN_THAW_MINUTES`` begins during which all thermal systems should
-    be disabled.
+    be disabled.  ``current_temperature`` is None when no meter is alive: then
+    a running pause goes on, but none can begin.
 
     Returns ``True`` when the system should be in a freeze-thaw pause
     (all thermal outputs off), ``False`` for normal operation.
@@ -76,6 +102,10 @@ def check_cooler_frozen(
     if frozen_at:
         frozen_at_dt = datetime.datetime.fromisoformat(frozen_at)
         elapsed = (current_datetime - frozen_at_dt).total_seconds() / 60.0
+        if elapsed < 0:
+            # The clock was set back: count from now, or the pause could last for as long as the clock was wrong
+            _save_state(state_path, {"frozen_at": current_datetime.isoformat()})
+            return True
         if elapsed < FROZEN_THAW_MINUTES:
             logger.info(
                 "Cooler frozen: thaw pause active (%.1f / %d min)",
@@ -88,7 +118,7 @@ def check_cooler_frozen(
         _save_state(state_path, state)
 
     # --- Not in pause – track cooling effectiveness ---
-    if active_cooler_count == 0:
+    if active_cooler_count == 0 or current_temperature is None:
         # Cooling stopped, reset any tracking
         if state.get("cooling_started_at") is not None:
             _save_state(state_path, {})
@@ -98,7 +128,8 @@ def check_cooler_frozen(
     cooling_started_at = state.get("cooling_started_at")
     stored_count = state.get("active_cooler_count")
 
-    if cooling_started_at is None or stored_count != active_cooler_count:
+    if cooling_started_at is None or stored_count != active_cooler_count \
+            or datetime.datetime.fromisoformat(cooling_started_at) > current_datetime:
         # Cooling just started, or the number of active coolers changed –
         # (re-)start the detection window with the current baseline.
         state["cooling_started_at"] = current_datetime.isoformat()

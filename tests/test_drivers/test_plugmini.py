@@ -8,6 +8,7 @@ class _MockTimeoutException(Exception):
 
 class _MockPexpectExceptions:
     TIMEOUT = _MockTimeoutException
+    ExceptionPexpect = _MockTimeoutException
 
 
 @pytest.fixture
@@ -173,24 +174,42 @@ class TestSwitchbotPlugMini:
         assert result is False
         assert data == "0000"
 
-    def test_read_error_returns_0000(self, mock_pexpect):
-        mock_mod, plugmini = mock_pexpect
+    def _child(self, mock_mod, steps, after=VALUE_RESPONSE):
         child = MagicMock()
         mock_mod.spawn.return_value = child
+        child.expect.side_effect = steps
+        child.before, child.after = CHAR_DESC_BEFORE, after
+        return child
 
-        child.expect.side_effect = [
-            None,  # \[LE\]>
-            1,     # \[CON\]
-            None,  # char-desc
-            None,  # \[LE\]> after write
-            1,     # read error (Error index)
-            None,  # final \[LE\]>
-        ]
-        child.before = CHAR_DESC_BEFORE
+    def test_read_error_is_no_success(self, mock_pexpect):
+        """Before, it counted as switched, and nobody heard of a plug that ignored its commands."""
+        mock_mod, plugmini = mock_pexpect
+        child = self._child(mock_mod, [None, 1, None, None, 1])
+        assert plugmini.switchbotplugmini("AA:BB:CC:DD:EE:FF", "turnon") == (False, "0002")
+        child.close.assert_called_once_with(force=True)
 
-        result, data = plugmini.switchbotplugmini("AA:BB:CC:DD:EE:FF", "turnon")
-        assert result is True
-        assert data == "0000"
+    def test_the_wrong_answer_is_no_success(self, mock_pexpect):
+        mock_mod, plugmini = mock_pexpect
+        self._child(mock_mod, [None, 1, None, None, 0, None], after=VALUE_RESPONSE)
+        assert plugmini.switchbotplugmini("AA:BB:CC:DD:EE:FF", "turnoff") == (False, "0180")
+
+    @pytest.mark.parametrize("steps,code", [
+        ([_MockTimeoutException()], "0001"),                     # gatttool doesn't start
+        ([None, 1, _MockTimeoutException()], "0001"),            # silent after connecting
+        ([None, 1, None, _MockTimeoutException()], "0002"),      # silent after the command
+        ([None, 1, None, None, 0, _MockTimeoutException()], "0002"),
+    ])
+    def test_a_plug_that_goes_silent_is_a_failed_try(self, mock_pexpect, steps, code):
+        """It used to end the whole control loop."""
+        mock_mod, plugmini = mock_pexpect
+        child = self._child(mock_mod, steps)
+        assert plugmini.switchbotplugmini("AA:BB:CC:DD:EE:FF", "turnon") == (False, code)
+        child.close.assert_called_once_with(force=True)
+
+    def test_an_odd_handle_list_is_a_failed_try(self, mock_pexpect):
+        mock_mod, plugmini = mock_pexpect
+        self._child(mock_mod, [None, 1, None]).before = b"nothing"
+        assert plugmini.switchbotplugmini("AA:BB:CC:DD:EE:FF", "turnon") == (False, "0001")
 
     def test_connection_retries_then_succeeds(self, mock_pexpect):
         mock_mod, plugmini = mock_pexpect

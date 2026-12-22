@@ -17,6 +17,7 @@ import time
 
 from config.paths import DATA_DIR
 from helpers import security_alerts
+from helpers.state_file import write_json
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +54,8 @@ def _load():
             told = r["told"] and datetime.datetime.fromisoformat(r["told"])
             if now - since < FORGET:
                 _refusals[alias] = {"on": bool(r["on"]), "since": since, "boot": r["boot"], "told": told,
-                                    "count": 0, "first": time.monotonic(), "next": 0, "adapter_works": False}
+                                    "count": 0, "first": time.monotonic(), "next": 0, "adapter_works": False,
+                                    "over": None}
     except FileNotFoundError:
         pass
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
@@ -64,24 +66,18 @@ def _load():
 
 def _save():
     """Never raises: a full card must not stop the control loop."""
-    try:
-        tmp = STATE_PATH + ".new"
-        with open(tmp, "w") as f:
-            json.dump({alias: {"on": r["on"], "since": r["since"].isoformat(), "boot": r["boot"],
-                               "told": r["told"] and r["told"].isoformat()} for alias, r in _refusals.items()}, f)
-        os.replace(tmp, STATE_PATH)
-    except OSError as e:
-        logger.error("Can't save the refusing plugs: %s", e)
+    write_json(STATE_PATH, {alias: {"on": r["on"], "since": r["since"].isoformat(), "boot": r["boot"],
+                                    "told": r["told"] and r["told"].isoformat()} for alias, r in _refusals.items()})
 
 
 def may_try(alias, on):
     """False while a refusing plug is left alone. A change of mind (on instead of off) is tried at once."""
     r = _load().get(alias)
-    return r is None or r["on"] != on or time.monotonic() >= r["next"]
+    return r is None or r["on"] != on or r["over"] is not None or time.monotonic() >= r["next"]
 
 
-def note(alias, on, ok):
-    """Take in the result of one try."""
+def note(alias, on, ok, connected=False):
+    """Take in the result of one try. connected: it failed, but the plug did take the connection."""
     refusals = _load()
     now = time.monotonic()
     if ok:
@@ -94,22 +90,46 @@ def note(alias, on, ok):
                 security_alerts.record("plug.answers", f"{alias} can be switched again")
         return
     r = refusals.get(alias)
+    if r is not None and r["over"] is not None:
+        # It wasn't needed for a while, so this is a new failure: the old one's age must not make it count as known
+        if now - r["over"] >= FORGET.total_seconds():
+            del refusals[alias]
+            r = None
+        else:
+            r.update(count=0, first=now, adapter_works=False, over=None)
     if r is None:
         r = refusals[alias] = {"on": on, "since": datetime.datetime.now(), "boot": _boot_id(), "told": None,
-                               "count": 0, "first": now, "next": 0, "adapter_works": False}
+                               "count": 0, "first": now, "next": 0, "adapter_works": False, "over": None}
         _save()
     elif r["on"] != on:
         r.update(on=on, told=None, count=0, first=now)
         _save()
+    if connected:
+        r["adapter_works"] = True
     r["next"] = now + RETRY_AFTER[min(r["count"], len(RETRY_AFTER) - 1)]
     r["count"] += 1
     wall = datetime.datetime.now()
     if now - r["first"] >= TELL_AFTER and (r["told"] is None or wall - r["told"] >= TELL_AGAIN):
         wish, stays = ("on", "off") if on else ("off", "ON")
-        security_alerts.record("plug.refused", f"{alias} refuses its Bluetooth connection: it should be {wish} and "
-                                               f"stays {stays}. Close the SwitchBot app, or unplug it for 10 seconds.")
+        security_alerts.record("plug.refused", f"{alias} doesn't take its commands: it should be {wish} and "
+                                               f"seems to stay {stays}. Close the SwitchBot app, or unplug it for 10 seconds.")
         r["told"] = wall
         _save()
+
+
+def settled(alias, on):
+    """The plug is as wished without another try: it did take the command after all, or the wish has changed."""
+    r = _load().get(alias)
+    if r is None:
+        return
+    if r["on"] == on:
+        # Says nothing about the adapter: somebody may have pressed the plug's button
+        del _refusals[alias]
+        _save()
+        if r["told"]:
+            security_alerts.record("plug.answers", f"{alias} is as it should be again")
+    elif r["over"] is None:
+        r["over"] = time.monotonic()
 
 
 def _may_be_adapter(r, others_refuse):

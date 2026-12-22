@@ -243,7 +243,7 @@ class TestPublish:
         mock_future = MagicMock()
         mock_conn.publish.return_value = (mock_future, None)
         from executors.log_push import publish
-        received_all_event.set()  # Pre-set so wait doesn't block
+        mock_future.result.side_effect = lambda timeout: received_all_event.set()  # AWS sends it back
         publish(mock_conn, {"key": "value"})
         mock_conn.publish.assert_called_once()
         mock_future.result.assert_called_once()
@@ -253,7 +253,7 @@ class TestPublish:
         mock_future = MagicMock()
         mock_conn.publish.return_value = (mock_future, None)
         from executors.log_push import publish
-        received_all_event.set()
+        mock_future.result.side_effect = lambda timeout: received_all_event.set()
         data = {"timestamp": datetime.datetime(2024, 1, 1, tzinfo=datetime.timezone.utc)}
         publish(mock_conn, data)
         # Verify the payload was serialized with our default function
@@ -271,3 +271,49 @@ class TestDisconnect:
         disconnect(mock_conn)
         mock_conn.disconnect.assert_called_once()
         mock_future.result.assert_called_once()
+
+
+class TestWithoutAnAnswer:
+    """The control loop waits for these calls, so none may wait for ever."""
+
+    def test_every_step_has_a_time_limit(self):
+        from executors import log_push
+        connection = MagicMock()
+        connection.subscribe.return_value = (MagicMock(), 1)
+        log_push.subscribe(connection)
+        log_push.disconnect(connection)
+        connection.subscribe.return_value[0].result.assert_called_once_with(log_push.TIMEOUT)
+        connection.disconnect.return_value.result.assert_called_once_with(log_push.TIMEOUT)
+
+    def test_no_message_back_is_a_failure(self, monkeypatch):
+        from executors import log_push
+        monkeypatch.setattr(log_push, "TIMEOUT", 0.01)
+        received_all_event.set()  # from an earlier push: it must not count
+        connection = MagicMock()
+        connection.publish.return_value = (MagicMock(), 1)
+        with pytest.raises(TimeoutError):
+            log_push.publish(connection, {})
+
+    def test_a_failure_waits_a_minute(self, monkeypatch, tmp_path):
+        from executors import log_push
+        tries, clock = [], [0.0]
+        monkeypatch.setattr(log_push, "DATA_DIR", str(tmp_path))
+        monkeypatch.setattr(log_push.time, "monotonic", lambda: clock[0])
+        def fail():
+            tries.append(1)
+            raise OSError("no network")
+        monkeypatch.setattr(log_push, "get_connection_and_connect", fail)
+        data = {"meters": {}, "plugs": {}}
+        for _ in range(12):
+            assert log_push.task(data) == {"log_push_successful": False}
+            clock[0] += 10
+        assert len(tries) == 2
+
+    def test_a_last_push_from_the_future_does_not_silence_it(self, monkeypatch, tmp_path):
+        from executors import log_push
+        monkeypatch.setattr(log_push, "DATA_DIR", str(tmp_path))
+        (tmp_path / "log_push.json").write_text(json.dumps({"timestamp": "2999-01-01T00:00:00"}))
+        connect = MagicMock(side_effect=OSError)
+        monkeypatch.setattr(log_push, "get_connection_and_connect", connect)
+        log_push.task({"meters": {}, "plugs": {}})
+        connect.assert_called_once()

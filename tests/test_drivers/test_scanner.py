@@ -184,13 +184,13 @@ class TestSwitchbotScanDelegate:
         # Indoor meter: 16 hex chars, no Manufacturer key
         # valueBinary[4] bit7=0 -> below freezing, valueBinary[4] & 0x7F = temp whole
         # valueBinary[3] & 0x0F = fraction /10
-        # Set valueBinary[4]=0x0A (bit7=0, temp=10), valueBinary[3]=0x05 (frac=5 -> 0.5)
-        # -> temp = -(0.5 + 10) = -10.5
-        service_data = "0000" + "00" + "00" + "5a" + "05" + "0a" + "3c"
+        # Set valueBinary[4]=0x03 (bit7=0, temp=3), valueBinary[3]=0x05 (frac=5 -> 0.5)
+        # -> temp = -(0.5 + 3) = -3.5
+        service_data = "0000" + "00" + "00" + "5a" + "05" + "03" + "3c"
         assert len(service_data) == 16
         result = delegate._decodeSensorData({"16b Service Data": service_data})
         assert result is not None
-        assert result["Temperature"] == -10.5
+        assert result["Temperature"] == -3.5
         assert result["Humidity"] == 60
         assert result["BatteryVoltage"] == 90
 
@@ -263,3 +263,31 @@ class TestHandleDiscovery:
         ]
         delegate.handleDiscovery(dev, isNewDev=True, isNewData=False)
         callback.assert_not_called()
+
+
+class TestOddAdverts:
+    def scan(self, config, service=None, manufacturer=None):
+        callback = MagicMock()
+        delegate = SwitchbotScanDelegate(config, callback)
+        dev = MagicMock()
+        dev.addr = next(iter({**config["meters"]["v0"], **config["plugs"]["v0"]}.values()))["MacAddress"].lower()
+        dev.getScanData.return_value = [(1, k, v) for k, v in (("16b Service Data", service), ("Manufacturer", manufacturer)) if v]
+        delegate.handleDiscovery(dev, True, True)
+        return callback.call_args and callback.call_args[0][0]
+
+    PLUG = {"meters": {"v0": {}}, "plugs": {"v0": {"P": {"MacAddress": "AA:BB:CC:DD:EE:FF"}}}}
+    METER = {"meters": {"v0": {"M": {"MacAddress": "AA:BB:CC:DD:EE:FF"}}}, "plugs": {"v0": {}}}
+
+    def test_a_plug_advert_without_its_data_does_not_end_the_scan(self):
+        assert self.scan(self.PLUG) is None
+
+    def test_nor_does_garbage(self):
+        assert self.scan(self.PLUG, manufacturer="z" * 28) is None
+
+    @pytest.mark.parametrize("payload", ["54" + "00" * 5, "54" + "ff" * 5, "540064" + "05" + "fe" + "3c"])
+    def test_impossible_readings_are_ignored(self, payload):
+        assert self.scan(self.METER, service="3dfd" + payload) is None
+
+    def test_a_normal_reading_passes(self):
+        got = self.scan(self.METER, service="3dfd" + "540064" + "05" + "8f" + "5a")["meters"]["v0"]["M"]
+        assert (got["Temperature"], got["Humidity"]) == (15.5, 90)
