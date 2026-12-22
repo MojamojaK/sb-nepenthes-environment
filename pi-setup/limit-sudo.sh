@@ -16,7 +16,7 @@
 #   sudo sh -c 'cp -p "$(ls -d /root/sudoers-backup-* | head -1)"/* /etc/sudoers.d/ && visudo -c'
 set -euo pipefail
 
-U=${1:-kazuki_fujita}
+U=${1:-${SUDO_USER:?which user? sudo bash $0 <user>}}
 H=$(getent passwd "$U" | cut -d: -f6)
 P=$H/bin/nepenthes
 F=/etc/sudoers.d/010-$U-nopasswd
