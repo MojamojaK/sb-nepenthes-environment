@@ -69,7 +69,9 @@ def test_full_outbox_keeps_the_oldest(monkeypatch, security_outbox):
     monkeypatch.setattr(security_alerts, "MAX_BYTES", 10)
     security_alerts.record("x", "first")
     security_alerts.record("x", "second")
-    assert "first" in security_outbox.read_text() and "second" not in security_outbox.read_text()
+    security_alerts.record("x", "third")
+    kinds = [(json.loads(line)["kind"], json.loads(line)["alert"]) for line in security_outbox.read_text().splitlines()]
+    assert kinds == [("x", True), ("notices.dropped", True)]  # said once, not dropped silently
 
 
 def test_failure_keeps_notices_and_backs_off(aws_down, monkeypatch, security_outbox):
@@ -102,3 +104,10 @@ def test_never_raises_when_the_card_is_unwritable(monkeypatch, tmp_path, aws):
 def test_payload_is_json(security_outbox):
     security_alerts.record("x", "y")
     assert json.loads(security_outbox.read_text())["at"][-6] in "+-"
+
+
+def test_a_damaged_byte_does_not_stop_the_notices(aws, security_outbox):
+    security_outbox.write_bytes(b'{"kind": "x", "detail": "ok", "alert": true}\n\xff\x00\n')
+    security_alerts.record("x", "after")
+    assert security_alerts.flush() is True
+    assert [n["detail"] for n in aws[0]["security_alert"]] == ["ok", "after"]
