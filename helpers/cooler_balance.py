@@ -3,6 +3,7 @@ import logging
 import os
 
 from config.device_aliases import cooler_aliases
+from helpers.state_file import write_json
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +22,7 @@ def get_primary_cooler(state_path: str = DEFAULT_STATE_PATH) -> str:
         primary = state.get("primary")
         if primary in cooler_aliases:
             return primary
-    except (OSError, json.JSONDecodeError, KeyError):
+    except (OSError, ValueError, AttributeError):
         pass
     return cooler_aliases[0]
 
@@ -31,16 +32,7 @@ def rotate_primary_cooler(state_path: str = DEFAULT_STATE_PATH) -> None:
     current = get_primary_cooler(state_path)
     idx = cooler_aliases.index(current) if current in cooler_aliases else 0
     next_primary = cooler_aliases[(idx + 1) % len(cooler_aliases)]
-    try:
-        directory = os.path.dirname(state_path)
-        if directory:
-            os.makedirs(directory, exist_ok=True)
-        with open(state_path, "w") as f:
-            json.dump({"primary": next_primary}, f)
+    if write_json(state_path, {"primary": next_primary}):
         logger.info(
             "Cooler balance: rotated primary from %s to %s", current, next_primary
-        )
-    except OSError:
-        logger.warning(
-            "Cooler balance: failed to save state to %s", state_path
         )

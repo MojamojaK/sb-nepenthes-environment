@@ -285,6 +285,7 @@ class TestEvaluateDesiredCoolerStatesFrozen:
     @patch("evaluators.cooler_heater.check_cooler_frozen", return_value=True)
     def test_all_thermal_plugs_off_when_frozen(self, mock_frozen, full_data):
         dt = datetime.datetime(2024, 1, 1, 12, 0, 0)
+        full_data["plugs"]["v0"]["N. Peltier Upper"]["Switch"] = False  # the pump waits for a running one
         result = evaluate_desired_cooler_states(dt, full_data)
         plugs = result["plugs"]["v0"]
         for alias in cooler_aliases + heater_aliases + extfan_aliases + ["N. Pump"]:

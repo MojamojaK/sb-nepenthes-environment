@@ -9,6 +9,10 @@ from config.paths import ROOT_BLUEPY_HELPER
 
 logger = logging.getLogger(__name__)
 
+# Outside these a reading is a fault or a fake, not weather: the enclosure never gets there
+TEMPERATURE_RANGE = (-10.0, 50.0)
+HUMIDITY_RANGE = (1, 100)
+
 
 def use_root_helper(path=ROOT_BLUEPY_HELPER):
     """Let bluepy start root's copy of its helper once pi-setup/harden-pi.sh has made one."""
@@ -45,7 +49,12 @@ class SwitchbotScanDelegate(btle.DefaultDelegate):
                     if dev.addr == entry["MacAddress"].lower():
                         raw_data_map = {desc: value for (adtype, desc, value) in dev.getScanData()}
                         logger.debug("Discovered %s addr=%s data=%s", alias, dev.addr, raw_data_map)
-                        data = decode_func(raw_data_map)
+                        try:
+                            data = decode_func(raw_data_map)
+                        except (KeyError, IndexError, ValueError) as e:
+                            # One odd advert must not end the scan for the other devices
+                            logger.debug("Odd advert from %s: %s %s", alias, type(e).__name__, e)
+                            continue
                         if not data:
                             logger.debug("Failed to decode data for %s", alias)
                             continue
@@ -62,6 +71,16 @@ class SwitchbotScanDelegate(btle.DefaultDelegate):
 
     # センサデータを取り出してdict形式に変換
     def _decodeSensorData(self, raw_data_map):
+        reading = self._decodeMeter(raw_data_map)
+        if reading is None:
+            return None
+        if not TEMPERATURE_RANGE[0] <= reading["Temperature"] <= TEMPERATURE_RANGE[1] \
+                or not HUMIDITY_RANGE[0] <= reading["Humidity"] <= HUMIDITY_RANGE[1]:
+            logger.warning("Impossible reading ignored: %s", reading)
+            return None
+        return reading
+
+    def _decodeMeter(self, raw_data_map):
         if "16b Service Data" not in raw_data_map:
             return None
         if "Manufacturer" in raw_data_map and len(raw_data_map["16b Service Data"]) == 10: # Is outdoor meter
@@ -96,7 +115,7 @@ class SwitchbotScanDelegate(btle.DefaultDelegate):
         return None
 
     def _decodePlugData(self, raw_data_map):
-        valueStr = raw_data_map["Manufacturer"]
+        valueStr = raw_data_map.get("Manufacturer", "")  # some adverts come without it
         if (len(valueStr) == 28):
             power = (int(valueStr[24:28].encode('utf-8'), 16)) / 10.0
             sw = bool(int(valueStr[18].encode('utf-8'), 16 ) >> 3)

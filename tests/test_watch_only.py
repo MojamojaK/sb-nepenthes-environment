@@ -31,4 +31,4 @@ def test_not_sent_to_aws():
 def test_heartbeat_only(_last, _connect, _subscribe, publish, _disconnect, _set):
     with patch("executors.log_push.MQTT_HEARTBEAT_ONLY", True):
         log_push.task({"meters": {"v0": {}}, "plugs": {"v0": {}}, "should_heartbeat": True, "cooler_frozen": False})
-    assert publish.call_args[0][1] == {"should_heartbeat": True}
+    assert publish.call_args[0][1] == {"should_heartbeat": True, "loop_alive": False}

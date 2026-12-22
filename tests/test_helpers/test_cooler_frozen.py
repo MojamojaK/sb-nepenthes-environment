@@ -284,7 +284,7 @@ class TestCheckCoolerFrozen:
         with caplog.at_level(logging.WARNING):
             result = check_cooler_frozen(dt, 1, 25.0, bad_path)
         assert result is False
-        assert "Failed to save cooler frozen state" in caplog.text
+        assert "cooler_frozen_state.json" in caplog.text
 
     # --- State file robustness ---
 

@@ -5,14 +5,20 @@ import logging
 from config.device_aliases import air_meter_aliases, cooler_aliases, pump_alias, heater_aliases,\
     extfan_aliases, uv_aliases
 from helpers.extract_data import extract_humidities, extract_temperatures, extract_pump_switch_state,\
-    extract_pump_element_switch_states, extract_current_humidity
+    extract_pump_element_switch_states, extract_current_humidity, count_running_coolers
 from config import settings
 from config.desired_states import desired_temperature_map, COOLER_PRIMARY_THRESHOLD,\
     COOLER_SECONDARY_THRESHOLD, COOLER_FREEZE_DETECTION_ENABLED
 from helpers.cooler_balance import get_primary_cooler, rotate_primary_cooler, DEFAULT_STATE_PATH
-from helpers.cooler_frozen import check_cooler_frozen
+from helpers.cooler_frozen import check_cooler_frozen, note_meters
 
 logger = logging.getLogger(__name__)
+
+# Nothing heats from here on, whatever the settings or an override say: a slip in the web app, or somebody else in
+# control of it, must not cook the plants. The UV lamp keeps its lamp hours.
+MAX_HEATING_TEMPERATURE = 30.0
+
+_rotated = False  # the session that just ended has passed the primary role on
 
 
 def get_balanced_cooler_desired_state(
@@ -31,6 +37,7 @@ def get_balanced_cooler_desired_state(
     ends the primary role passes to the other cooler, balancing wear; not with
     ``rotate`` off, for when an override and not this function ends sessions.
     """
+    global _rotated
     was_cooling = any(current_switch_states.get(alias, False) for alias in cooler_aliases)
 
     if max_diff_temp > primary_threshold:
@@ -42,8 +49,12 @@ def get_balanced_cooler_desired_state(
         desired = {alias: alias == primary for alias in cooler_aliases}
 
     is_cooling = any(desired.values())
-    if rotate and was_cooling and not is_cooling:
+    if is_cooling or not was_cooling:
+        _rotated = False
+    elif rotate and not _rotated:
+        # Once per session: a cooler that refuses to go off, or isn't heard, looks as if it ran in every cycle
         rotate_primary_cooler(state_path)
+        _rotated = True
 
     return desired
 
@@ -77,34 +88,59 @@ def apply_plug_overrides(desired: dict, current: settings.Settings, current_date
     return result
 
 
+def limit_heating(desired: dict, max_temperature, current_datetime: datetime.datetime) -> dict:
+    """Never heat blind or above MAX_HEATING_TEMPERATURE. Comes after the overrides."""
+    if max_temperature is not None and max_temperature < MAX_HEATING_TEMPERATURE:
+        return desired
+    allowed = {alias: desired[alias] and uv_time_based_on(alias, current_datetime) for alias in heater_aliases}
+    if any(desired[alias] and not allowed[alias] for alias in heater_aliases):
+        logger.debug("Heating not allowed: %s", "no meter" if max_temperature is None else f"{max_temperature} degrees")
+    return {**desired, **allowed}
+
+
+def meters_desired(desired_temperatures: dict, desired_humidity: float, diffs: dict) -> dict:
+    return {"v0": {alias: {"Desired": {
+        "Temperature": desired_temperatures[alias],
+        "Humidity": desired_humidity,
+        **({"TemperatureDiff": diffs[alias]} if alias in diffs else {}),
+    }} for alias in desired_temperatures}}
+
+
 def evaluate_desired_cooler_states(current_datetime: datetime.datetime, data):
     current = settings.active()
     # Get Meter Temperature Max Diff
     temperatures = extract_temperatures(data)
-    max_temperature = max(list(t for t in temperatures.values() if t is not None), default=15) # TODO: set default, probably time dependant
     live_meters = [alias for alias, t in temperatures.items() if t is not None]
+    # None = blind. No number may stand in for it: with an assumed 15 degrees the heater ran all day and both coolers
+    # all night. Blind, only what goes by the clock runs (the lamp and fan hours), and what the owner overrides.
+    max_temperature = max((temperatures[alias] for alias in live_meters), default=None)
     temperatures = { alias: temperatures.get(alias, max_temperature) for alias in air_meter_aliases }
     pump_switch_state = extract_pump_switch_state(data)
     pump_element_switch_states = extract_pump_element_switch_states(data)
     air_meter_desired = { alias: math.floor((current.temperature(alias, current_datetime)) * 10.0) / 10.0 for alias in desired_temperature_map.keys()}
-    air_meter_desired_diffs = { alias: math.floor((air_meter_desired[alias] - temperatures[alias]) * 10.0) / 10.0 for alias in air_meter_desired.keys() }
-    pre_max_diff_temp = min(list(air_meter_desired_diffs.values())) # Positive = should warm, Negative = should cool
+    air_meter_desired_diffs = { alias: math.floor((air_meter_desired[alias] - temperatures[alias]) * 10.0) / 10.0 for alias in air_meter_desired.keys() } if live_meters else {}
+    pre_max_diff_temp = min(air_meter_desired_diffs.values(), default=None) # Positive = should warm, Negative = should cool
     # A meter without readings borrows the warmest one's. Its own, maybe lower, target must not cool the live meters'
     # spots below theirs, so only live meters ask for cooling. Heating still needs every target to be missed:
     # without the dead meter's, the UV lamp would come on as a heater at night.
-    cooling_diff_temp = min([air_meter_desired_diffs[alias] for alias in live_meters], default=pre_max_diff_temp)
-    logger.debug("Temperatures: %s, desired_diffs: %s, pre_max_diff_temp: %.1f", temperatures, air_meter_desired_diffs, pre_max_diff_temp)
+    cooling_diff_temp = min([air_meter_desired_diffs[alias] for alias in live_meters], default=math.inf)
+    if not live_meters:
+        logger.warning("No meter gives readings: no cooling or heating")
+    logger.debug("Temperatures: %s, desired_diffs: %s, pre_max_diff_temp: %s", temperatures, air_meter_desired_diffs, pre_max_diff_temp)
 
     # Detect cooler frozen condition
-    active_cooler_count = sum(1 for alias in cooler_aliases if pump_element_switch_states.get(alias, False))
-    frozen_paused = check_cooler_frozen(current_datetime, active_cooler_count, max_temperature) if COOLER_FREEZE_DETECTION_ENABLED else False
+    frozen_paused = False
+    if COOLER_FREEZE_DETECTION_ENABLED:
+        note_meters(live_meters)
+        frozen_paused = check_cooler_frozen(current_datetime, count_running_coolers(data), max_temperature)
     # The owner can force the same pause. The detector above still runs: it sees the coolers off and starts over.
     thaw_forced = current.thaw_forced(current_datetime)
 
     if frozen_paused or thaw_forced:
         desired_humidity = current.humidity(current_datetime)
         plug_desired_state = {alias: False for alias in cooler_aliases + heater_aliases + extfan_aliases}
-        plug_desired_state[pump_alias] = False
+        # The pump stops only after the coolers and heaters, as always: one whose plug refuses would run without flow
+        plug_desired_state[pump_alias] = pump_switch_state and any(pump_element_switch_states.values())
         if frozen_paused:
             logger.warning("Cooler frozen: all thermal systems paused for thawing")
         else:
@@ -112,13 +148,7 @@ def evaluate_desired_cooler_states(current_datetime: datetime.datetime, data):
         return {
             "cooler_frozen": frozen_paused,
             "thaw_forced": thaw_forced,
-            "meters": {
-                "v0": { alias: {"Desired": {
-                    "Temperature": air_meter_desired[alias],
-                    "Humidity": desired_humidity,
-                    "TemperatureDiff": air_meter_desired_diffs[alias],
-                } } for alias in air_meter_desired_diffs.keys() }
-            },
+            "meters": meters_desired(air_meter_desired, desired_humidity, air_meter_desired_diffs),
             "plugs": {
                 "v0": { alias: {"Desired": { "Switch": desired_state } } for alias, desired_state in plug_desired_state.items() }
             }
@@ -145,7 +175,10 @@ def evaluate_desired_cooler_states(current_datetime: datetime.datetime, data):
     # Only apply offset when already in cooling territory to avoid activating
     # coolers when temperature is at or below desired
     ext_fan_is_on = any(extfan_desired_state.values())
-    max_diff_temp = pre_max_diff_temp - (1.0 if ext_fan_is_on and pre_max_diff_temp <= current.cooler_primary else 0.0)
+    if pre_max_diff_temp is None:
+        max_diff_temp = -math.inf # Blind: nothing asks for heat
+    else:
+        max_diff_temp = pre_max_diff_temp - (1.0 if ext_fan_is_on and pre_max_diff_temp <= current.cooler_primary else 0.0)
     cooling_diff_temp -= 1.0 if ext_fan_is_on and cooling_diff_temp <= current.cooler_primary else 0.0
 
     # Decide pump-safe Cooler and Heater state
@@ -166,6 +199,7 @@ def evaluate_desired_cooler_states(current_datetime: datetime.datetime, data):
     # Overrides go in before the pump is decided, so the interlock below still holds:
     # coolers and heaters run only while the pump does, and the pump stops only after them.
     prime_desired_state = apply_plug_overrides(prime_desired_state, current, current_datetime)
+    prime_desired_state = limit_heating(prime_desired_state, max_temperature, current_datetime)
     pump_override = current.plug_override(pump_alias, current_datetime)
     if pump_override is False:
         prime_desired_state = {alias: False for alias in prime_desired_state}
@@ -179,13 +213,7 @@ def evaluate_desired_cooler_states(current_datetime: datetime.datetime, data):
     return {
         "cooler_frozen": False,
         "thaw_forced": False,
-        "meters": {
-            "v0": { alias: {"Desired": {
-                "Temperature": air_meter_desired[alias],
-                "Humidity": desired_humidity,
-                "TemperatureDiff": air_meter_desired_diffs[alias],
-            } } for alias in air_meter_desired_diffs.keys() }
-        },
+        "meters": meters_desired(air_meter_desired, desired_humidity, air_meter_desired_diffs),
         "plugs": {
             "v0": { alias: {"Desired": { "Switch": desired_state } } for alias, desired_state in plug_desired_state.items() }
         }

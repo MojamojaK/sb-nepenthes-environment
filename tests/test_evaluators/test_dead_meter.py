@@ -51,5 +51,15 @@ def test_the_uv_lamp_does_not_heat_at_night():
     assert "N. UV" in desired(23, 0, None, 12.0)  # under both
 
 
-def test_all_meters_dead_as_before():
-    assert desired(23, 0, None, None) == set(COOLERS)
+@pytest.mark.parametrize("hour", range(24))
+def test_without_any_meter_nothing_cools_or_heats(hour):
+    """An assumed 15 degrees ran the heater all day and both coolers all night. Only what goes by the clock runs."""
+    on = desired(hour, 20, None, None)
+    assert on <= {"N. UV", "N. ExtFan"}
+    assert ("N. UV" in on) == (6 <= hour < 13)
+
+
+def test_no_target_difference_is_made_up_without_a_meter():
+    meters = {a: {"Valid": False} for a in ("N. Meter 1", "N. Meter 2")}
+    result = evaluate_desired_cooler_states(datetime.datetime(2026, 12, 22, 12), {"meters": {"v0": meters}})
+    assert "TemperatureDiff" not in result["meters"]["v0"]["N. Meter 1"]["Desired"]

@@ -115,3 +115,29 @@ class TestHeartbeatEvaluator:
         }
         result = task(data)
         assert result["should_heartbeat"] is False
+
+
+class TestThreeAnswers:
+    def run(self, meters, plugs):
+        return task({"meters": {"v0": {str(i): {"Valid": v} for i, v in enumerate(meters)}},
+                     "plugs": {"v0": {f"P{i}": {"Valid": v} for i, v in enumerate(plugs)}}})
+
+    def test_one_flaky_plug_or_no_meter_is_no_reason_to_reboot(self):
+        for meters, plugs in (([True], [True, False]), ([False], [True, True])):
+            result = self.run(meters, plugs)
+            assert result["in_control"] is True and result["should_heartbeat"] is False
+
+    def test_without_bluetooth_the_pi_is_not_in_control(self):
+        assert self.run([True], [False, False])["in_control"] is False
+        assert self.run([True], [])["in_control"] is False
+
+    def test_alive_only_after_five_steady_minutes(self, monkeypatch):
+        from evaluators import heartbeat
+        clock = [50.0]
+        monkeypatch.setattr(heartbeat.time, "monotonic", lambda: clock[0])
+        assert self.run([True], [True])["loop_alive"] is False
+        clock[0] += 299
+        assert self.run([True], [True])["loop_alive"] is False
+        clock[0] += 1
+        assert self.run([True], [True])["loop_alive"] is True
+        assert self.run([True], [False])["loop_alive"] is False
