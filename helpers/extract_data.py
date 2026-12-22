@@ -37,6 +37,11 @@ def extract_pump_switch_state(data):
     pump = plugs.get(pump_alias, {})
     return pump.get("Switch", False) and pump.get("Valid", False)
 
+def count_running_coolers(data):
+    """Coolers known to run. One without readings doesn't count: it can't tell anything about the coolant."""
+    plugs = data.get("plugs", {}).get("v0", {})
+    return sum(1 for alias in cooler_aliases if plugs.get(alias, {}).get("Valid") and plugs[alias].get("Switch"))
+
 def extract_pump_element_switch_states(data):
     result = {}
     plugs = data.get("plugs", {}).get("v0", {})

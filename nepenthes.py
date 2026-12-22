@@ -4,6 +4,8 @@
 import bluepy
 import json
 import copy
+import os
+import time
 
 from helpers.deep_update import deep_update
 from helpers.logger import setup_logger, setup_data_logger
@@ -20,7 +22,7 @@ from executors import heartbeat as execute_heartbeat
 from executors import log_push as execute_log_push
 from executors import mac_push as execute_mac_push
 from executors import key_watch as execute_key_watch
-from executors import meter_notice as execute_meter_notice
+from executors import device_notice as execute_device_notice
 from helpers import events
 
 logger = setup_logger("nepenthes", debug_minutes=5,
@@ -28,6 +30,11 @@ logger = setup_logger("nepenthes", debug_minutes=5,
 data_logger = setup_data_logger("nepenthes")
 
 _data = {}
+
+WARMUP_SCANS = 3
+MAX_WAIT = 120  # seconds for the first meter and the clock
+# systemd-timesyncd makes this file once it has set the clock. Until then the time is that of the last shutdown.
+TIMESYNC_DIR = "/run/systemd/timesync"
 
 
 def on_update(new_data):
@@ -48,9 +55,23 @@ def _process(data):
     data = deep_update(data, execute_heartbeat.task(data))
     data = deep_update(data, execute_log_push.task(data))
     data = deep_update(data, execute_mac_push.task(data))
-    data = deep_update(data, execute_meter_notice.task(data))
+    data = deep_update(data, execute_device_notice.task(data))
     data = deep_update(data, execute_key_watch.task(data))  # last: the whole cycle got through
     return data
+
+
+def _still_waiting_for(data, waited):
+    """What the first decision should wait for, or None.
+
+    Without a meter, everything would be switched off only to be switched on again seconds later. With the clock
+    from before an outage, the wrong hour's temperatures would count."""
+    if waited >= MAX_WAIT:
+        return None
+    if not any("Datetime" in meter for meter in data.get("meters", {}).get("v0", {}).values()):
+        return "a meter"
+    if os.path.isdir(TIMESYNC_DIR) and not os.path.exists(os.path.join(TIMESYNC_DIR, "synchronized")):
+        return "the clock"
+    return None
 
 
 def main():
@@ -61,6 +82,8 @@ def main():
     device_config = get_config()
     scanner = _build_scanner(device_config)
     i = 0
+    started = time.monotonic()
+    ready = False
     warmup_refreshed = False
 
     while True:
@@ -73,8 +96,8 @@ def main():
 
         data = deep_update(device_config, copy.deepcopy(_data))
 
-        if i < 3:
-            logger.info("Skipping head data (scan %d/3).", i + 1)
+        if i < WARMUP_SCANS:
+            logger.info("Skipping head data (scan %d/%d).", i + 1, WARMUP_SCANS)
             i += 1
             continue
 
@@ -93,6 +116,15 @@ def main():
             logger.info("Hourly config refresh from SwitchBot API")
             device_config = refresh_config()
             scanner = _build_scanner(device_config)
+
+        if not ready:
+            waiting = _still_waiting_for(data, time.monotonic() - started)
+            if waiting:
+                logger.info("Waiting for %s before switching anything", waiting)
+                # healthcheck would take the silence for a hang
+                execute_heartbeat.task({"in_control": any("Datetime" in p for p in data["plugs"]["v0"].values())})
+                continue
+            ready = True
 
         logger.debug("--- Processing cycle %d ---", i)
         data = _process(data)

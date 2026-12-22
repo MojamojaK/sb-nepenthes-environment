@@ -103,9 +103,19 @@ To upgrade:
 
 ### Heartbeat / reboot loops
 
-The heartbeat (`evaluators/heartbeat.py`) needs **every plug** to be `Valid` and **at least one meter** to be `Valid`. An invalid meter is tolerated: cooling then follows only the valid meters and their targets, heating still needs every target to be missed (the invalid meter borrows the warmest reading), and humidity uses the valid ones. After 30 minutes `executors/meter_notice.py` sends the notice `meter.dead` once, and `meter.back` when it reads again. If the heartbeat goes stale, healthcheck reboots the Pi every ~60 minutes. To find the culprit, look at the last JSON block in `data/nepenthes_state.log` for a device with `"Valid": false` and no `Datetime`/`BatteryVoltage`. Usually it is a flat battery or a device out of BLE range.
+`evaluators/heartbeat.py` gives three answers, because they lead to different things:
 
-A plug that is seen but **refuses its connection** (`helpers/plug_refusals.py`) stops the heartbeat only while a stuck Bluetooth adapter could be the cause: at most one reboot for a single plug, none once another plug has been switched since. Otherwise the loop goes on, tries that plug at most every 5 minutes, and sends the notice `plug.refused` with its name (after 2 minutes, then every 6 hours). Usual causes: the SwitchBot app on a phone holds the connection, or the plug hangs (unplug it for 10 seconds). On 2026-12-22 one such plug rebooted the Pi twice.
+- `in_control`: the loop runs and at least one plug is heard over Bluetooth. Written to `data/heartbeat.json`; without it healthcheck reboots the Pi (with backoff, at the end every ~60 minutes).
+- `loop_alive`: the same, after 5 steady minutes. AWS switches the coolers, heater and UV lamp off after 45 minutes without it. A loop that keeps crashing counts as gone.
+- `should_heartbeat`: also **every plug** and **at least one meter** is heard. AWS pages the owner after 45 minutes without it. One flaky plug pages, but no longer reboots the Pi.
+
+An invalid meter is tolerated: cooling then follows only the valid meters and their targets, heating still needs every target to be missed (the invalid meter borrows the warmest reading), and humidity uses the valid ones. **Without any meter nothing cools or heats**, except by the clock (UV lamp hours, fan windows) or, for the coolers, by an override. Nothing heats from 30 °C up, whatever the settings say (`MAX_HEATING_TEMPERATURE`). `executors/device_notice.py` sends one notice for each: `meter.dead` / `plug.unseen` after 30 minutes, `meter.all_dead` after 5, and `meter.back` / `plug.seen`.
+
+To find the culprit, look at the last JSON block in `data/nepenthes_state.log` for a device with `"Valid": false` and no `Datetime`/`BatteryVoltage`. Usually it is a flat battery or a device out of BLE range.
+
+After a start the loop waits up to 2 minutes for a meter and for the clock (the Pi has none of its own) before it switches anything.
+
+A plug that is seen but **refuses its connection, goes silent, or says yes and doesn't switch** (`helpers/plug_refusals.py`) stops the heartbeat only while a stuck Bluetooth adapter could be the cause: at most one reboot for a single plug, none once another plug has been switched since. Otherwise the loop goes on, tries that plug at most every 5 minutes, and sends the notice `plug.refused` with its name (after 2 minutes, then every 6 hours). Usual causes: the SwitchBot app on a phone holds the connection, or the plug hangs (unplug it for 10 seconds). On 2026-12-22 one such plug rebooted the Pi twice.
 
 ### Fresh install
 

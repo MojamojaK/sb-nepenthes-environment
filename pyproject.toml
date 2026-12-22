@@ -29,7 +29,7 @@ awscrt = [{ index = "piwheels", marker = "platform_machine == 'armv6l'" }]
 bluepy = [{ index = "piwheels", marker = "platform_machine == 'armv6l'" }]
 
 [tool.pytest.ini_options]
-addopts = "--cov=config --cov=drivers --cov=evaluators --cov=executors --cov=helpers --cov-report=term-missing"
+addopts = "--cov=config --cov=drivers --cov=evaluators --cov=executors --cov=helpers --cov=nepenthes --cov-report=term-missing"
 
 [tool.coverage.run]
 omit = [

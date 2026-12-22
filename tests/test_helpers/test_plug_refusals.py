@@ -72,7 +72,7 @@ def test_tells_once_after_two_minutes_and_when_it_answers(clock, boot, notices):
     plug_refusals.note(UPPER, False, False)
     plug_refusals.note(UPPER, False, False)
     assert [k for k, _ in notices] == ["plug.refused"]
-    assert UPPER in notices[0][1] and "should be off and stays ON" in notices[0][1]
+    assert UPPER in notices[0][1] and "should be off and seems to stay ON" in notices[0][1]
     assert security_alerts.clean(notices[0][1]) == notices[0][1]  # nothing cut off or replaced
     plug_refusals.note(UPPER, False, True)
     assert notices[1:] == [("plug.answers", f"{UPPER} can be switched again")]
@@ -222,3 +222,85 @@ def test_the_evening_of_2026_12_22(clock, boot, notices, monkeypatch):
     assert beats == [False] + [True] * 179
     assert tries.count("upper") < 15
     assert [k for k, _ in notices] == ["plug.refused"]
+
+
+def plugs(alias, switch, wish, advert=0, valid=True):
+    return {"plugs": {"v0": {alias: {"MacAddress": "AA:BB:CC:DD:EE:FF", "Switch": switch, "Valid": valid,
+                                     "Datetime": advert, "Desired": {"Switch": wish}}}}}
+
+
+@pytest.fixture
+def driver(monkeypatch, clock):
+    answers = {"value": (False, "0000"), "calls": []}
+    def switch(mac, operation):
+        answers["calls"].append(operation)
+        if isinstance(answers["value"], Exception):
+            raise answers["value"]
+        return answers["value"]
+    monkeypatch.setattr(desired_states, "switchbotplugmini", switch)
+    monkeypatch.setattr(desired_states.events, "record", lambda *a: None)
+    monkeypatch.setattr(desired_states, "time", clock)
+    clock.sleep = lambda s: None
+    return answers
+
+
+def test_an_old_failure_does_not_hide_a_new_one(clock, boot, notices, driver):
+    desired_states.task(plugs(UPPER, False, True))
+    desired_states.task(plugs(UPPER, False, False))    # no longer wanted
+    clock.now += 30 * 3600
+    desired_states.task(plugs(UPPER, False, True))
+    assert notices == []                               # new, so it isn't told before two minutes have passed
+    assert plug_refusals.blocks_heartbeat([UPPER])     # and may be a stuck adapter
+
+
+def test_a_wish_that_comes_back_soon_starts_the_two_minutes_again(clock, boot, notices, driver):
+    desired_states.task(plugs(UPPER, False, True))
+    desired_states.task(plugs(UPPER, False, False))
+    desired_states.task(plugs(UPPER, False, False))
+    clock.now += 600
+    assert plug_refusals.may_try(UPPER, True)
+    desired_states.task(plugs(UPPER, False, True))
+    assert notices == [] and plug_refusals.blocks_heartbeat([UPPER])
+
+
+def test_a_plug_that_did_it_after_all_is_forgiven(clock, boot, notices, driver):
+    for _ in range(2):
+        desired_states.task(plugs(UPPER, False, True))
+        clock.now += 120
+    desired_states.task(plugs(UPPER, False, True))
+    desired_states.task(plugs(UPPER, True, True, valid=False))
+    assert [k for k, _ in notices] == ["plug.refused"]  # an old advert proves nothing
+    desired_states.task(plugs(UPPER, True, True))
+    assert [k for k, _ in notices] == ["plug.refused", "plug.answers"]
+    desired_states.task(plugs(LOWER, False, True))
+    driver["value"] = (False, "0002")
+    desired_states.task(plugs(UPPER, False, True))
+    desired_states.task(plugs(UPPER, True, True))       # short and untold: silence
+    assert len(notices) == 2
+
+
+def test_a_plug_that_says_yes_and_does_nothing_is_told(clock, boot, notices, driver):
+    driver["value"] = (True, "0180")
+    for i in range(60):
+        result = desired_states.task(plugs(UPPER, False, True, advert=i))
+        failing = [a for a, p in result.get("plugs", {}).get("v0", {}).items() if not p["ToggleResult"]]
+        assert not plug_refusals.blocks_heartbeat(failing)  # Bluetooth works: no reason to reboot
+        clock.now += 10
+    assert [k for k, _ in notices] == ["plug.refused"]
+
+
+def test_an_unheard_plug_is_not_accused_of_ignoring(clock, boot, notices, driver):
+    driver["value"] = (True, "0180")
+    for _ in range(60):
+        desired_states.task(plugs(UPPER, False, True, advert=7))
+        clock.now += 10
+    assert notices == []
+
+
+def test_one_broken_plug_does_not_stop_the_others(clock, boot, notices, driver):
+    driver["value"] = RuntimeError("anything")
+    both = plugs(FOGGER, False, True)
+    both["plugs"]["v0"].update(plugs("N. Heater", True, False)["plugs"]["v0"])
+    result = desired_states.task(both)["plugs"]["v0"]
+    assert driver["calls"] == ["turnon", "turnoff"]
+    assert result["N. Heater"] == {"ToggleResult": False, "Code": "0001"}

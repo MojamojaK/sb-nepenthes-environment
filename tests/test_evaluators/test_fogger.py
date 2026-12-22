@@ -1,5 +1,6 @@
 import pytest
 import datetime
+from evaluators import fogger
 from evaluators.fogger import (
     base_calculate_desired_fogger_state,
     calculate_desired_fogger_state,
@@ -42,11 +43,29 @@ class TestBaseCalculateDesiredFoggerState:
 
 
 class TestCalculateDesiredFoggerState:
-    def test_power_anomaly_turns_off(self):
+    def test_a_fogger_without_power_rests_instead_of_clicking(self, monkeypatch):
+        """It used to be switched off and on again in every cycle."""
+        clock = [0.0]
+        monkeypatch.setattr(fogger.time, "monotonic", lambda: clock[0])
         dt = datetime.datetime(2024, 1, 1, 0, 30, 0)
-        # Humidity low (should fog), but fogger switch ON with near-zero power
-        data = _make_data(humidity=70, fogger_switch=True, fogger_power=0.001)
-        assert calculate_desired_fogger_state(dt, data) is False
+        on = True
+        changes = []
+        for _ in range(4 * 360):  # 4 hours of 10-second cycles
+            wanted = calculate_desired_fogger_state(dt, _make_data(humidity=70, fogger_switch=on, fogger_power=0.0))
+            if wanted != on:
+                changes.append((clock[0], wanted))
+            on = wanted
+            clock[0] += 10
+        assert changes[0] == (60.0, False) and changes[1] == (960.0, True)
+        assert len(changes) <= 32
+
+    def test_zero_watts_right_after_switching_on_is_normal(self, monkeypatch):
+        clock = [0.0]
+        monkeypatch.setattr(fogger.time, "monotonic", lambda: clock[0])
+        dt = datetime.datetime(2024, 1, 1, 0, 30, 0)
+        for power in (0.0, 0.0, 25.0, 25.0):
+            assert calculate_desired_fogger_state(dt, _make_data(humidity=70, fogger_switch=True, fogger_power=power)) is True
+            clock[0] += 40
 
     def test_normal_operation_stays_on(self):
         dt = datetime.datetime(2024, 1, 1, 0, 30, 0)

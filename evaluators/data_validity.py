@@ -8,8 +8,9 @@ logger = logging.getLogger(__name__)
 def _is_valid(current_datetime, device_data):
     if "Datetime"  not in device_data:
         return False
-    threshold = current_datetime - datetime.timedelta(minutes=15)
-    return threshold <= device_data["Datetime"]
+    age = current_datetime - device_data["Datetime"]
+    # One from the future was stamped before the clock was set back; the next advert brings a right one
+    return -datetime.timedelta(minutes=1) <= age <= datetime.timedelta(minutes=15)
 
 def task(data):
     current_datetime = datetime.datetime.now()
