@@ -28,3 +28,13 @@ def security_outbox(monkeypatch, tmp_path):
     path = tmp_path / "security_outbox.jsonl"
     monkeypatch.setattr(security_alerts, "OUTBOX_PATH", str(path))
     return path
+
+
+@pytest.fixture(autouse=True)
+def plug_refusals_state(monkeypatch, tmp_path):
+    """Every test starts without refusing plugs, and none writes into the real data/ folder."""
+    from helpers import plug_refusals
+    path = tmp_path / "plug_refusals.json"
+    monkeypatch.setattr(plug_refusals, "STATE_PATH", str(path))
+    monkeypatch.setattr(plug_refusals, "_refusals", None)
+    return path
