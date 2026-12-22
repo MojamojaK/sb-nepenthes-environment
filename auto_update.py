@@ -1,31 +1,103 @@
 #!/usr/bin/env python3
+"""Installs new commits of origin/main and reboots (cron, every 30 minutes).
 
+It must be able to install the repair of a broken commit, so everything of our own is imported late, and a commit
+that doesn't even load is not installed.
+"""
+import io
+import json
 import os
 import subprocess
-
-from healthcheck import _should_reboot, _record_reboot
-from config.env import MAC_SETTINGS
-from config.settings import maintenance_now
-from helpers import events, security_alerts
-from helpers.logger import setup_logger
-
-logger = setup_logger("auto_update", max_bytes=1_000_000, packages=("helpers", "executors"))
+import sys
+import tarfile
+import tempfile
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+STATE_PATH = os.path.join(SCRIPT_DIR, "data", "update_state.json")
+BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
+GIT_TIMEOUT = 240
+
+# Loads what cron runs. nepenthes.py is only compiled: it may need packages that are installed after the update.
+LOADS = "import compileall, sys; sys.exit(not compileall.compile_dir('.', quiet=1)); "
+IMPORTS = "import healthcheck, auto_update, sys; sys.exit(not auto_update.load())"
 
 
-def _git(args):
-    result = subprocess.run(
-        ["git"] + args,
-        cwd=SCRIPT_DIR,
-        capture_output=True,
-        text=True,
-    )
-    return result
+class _PlainLog:
+    """When our own modules don't load. The journal watch reports these lines once it runs again."""
+
+    @staticmethod
+    def _write(text):
+        print(text, file=sys.stderr)
+        subprocess.run(["logger", "-t", "nepenthes-cron", f"auto_update: {text}"], check=False, timeout=30)
+
+    info = error = _write
 
 
-def _get_local_head():
-    result = _git(["rev-parse", "HEAD"])
+logger = _PlainLog()
+healthcheck = events = security_alerts = None
+
+
+def load():
+    """Our own modules; False when they are broken."""
+    global logger, healthcheck, events, security_alerts
+    try:
+        import healthcheck as _healthcheck
+        from helpers import events as _events, security_alerts as _security_alerts
+        from helpers.logger import setup_logger
+        if isinstance(logger, _PlainLog):
+            logger = setup_logger("auto_update", max_bytes=1_000_000, packages=("helpers", "executors"))
+        healthcheck, events, security_alerts = _healthcheck, _events, _security_alerts
+        return True
+    except Exception as e:
+        logger.error(f"The installed version is broken ({type(e).__name__}: {e}), looking for a repair")
+        return False
+
+
+def _in_maintenance():
+    from config.env import MAC_SETTINGS
+    from config.settings import maintenance_now
+    return MAC_SETTINGS and maintenance_now()
+
+
+# ── State: what the owner knows already, and a reboot that is still due ─────
+
+def _read_state():
+    try:
+        with open(STATE_PATH) as f:
+            state = json.load(f)
+        return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_state(state):
+    try:
+        with open(STATE_PATH + ".new", "w") as f:
+            json.dump(state, f)
+        os.replace(STATE_PATH + ".new", STATE_PATH)
+    except OSError as e:
+        logger.error(f"Can't save the update state: {e}")
+
+
+def _boot_id():
+    try:
+        with open(BOOT_ID_PATH) as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+# ── Git ─────────────────────────────────────────────────────────────────────
+
+def _git(args, text=True):
+    try:
+        return subprocess.run(["git"] + args, cwd=SCRIPT_DIR, capture_output=True, text=text, timeout=GIT_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(args, 1, "" if text else b"", "took too long")
+
+
+def _get_head(name):
+    result = _git(["rev-parse", name])
     return result.stdout.strip() if result.returncode == 0 else None
 
 
@@ -36,9 +108,33 @@ def _fetch():
     return result.returncode == 0
 
 
-def _get_remote_head():
-    result = _git(["rev-parse", "origin/main"])
-    return result.stdout.strip() if result.returncode == 0 else None
+def _changed(*args):
+    return set(_git(["diff", "--name-only", *args]).stdout.splitlines())
+
+
+def _why_not(local_head, remote_head):
+    """Why this commit can't or shouldn't be installed, or None. Nothing has been changed or announced yet."""
+    if _git(["merge-base", "--is-ancestor", local_head, remote_head]).returncode != 0:
+        return "main was rewritten, or this Pi has commits of its own"
+    edited = _changed("HEAD") & _changed(local_head, remote_head)
+    if edited:
+        return "edited on the Pi: " + ", ".join(sorted(edited))
+    archive = _git(["archive", remote_head], text=False)
+    if archive.returncode != 0:
+        return "can't read the new version"
+    with tempfile.TemporaryDirectory() as folder:
+        with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
+            tar.extractall(folder, filter="data")
+        os.symlink(os.path.join(SCRIPT_DIR, ".env"), os.path.join(folder, ".env"))  # the config needs its values
+        for check in (LOADS, IMPORTS):
+            try:
+                result = subprocess.run([sys.executable, "-c", check], cwd=folder, capture_output=True, text=True,
+                                        timeout=GIT_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                return "the new version hangs while loading"
+            if result.returncode != 0:
+                return "the new version doesn't load: " + ((result.stderr or result.stdout).strip().splitlines() or ["?"])[-1]
+    return None
 
 
 def _announce(local_head, remote_head):
@@ -59,14 +155,39 @@ def _update_to(commit):
     return result.returncode == 0
 
 
-def _trigger_reboot():
+def _refuse(remote_head, why):
+    """Once per commit, not every 30 minutes through the night."""
+    logger.error(f"Not updating to {remote_head[:7]}: {why}")
+    state = _read_state()
+    if state.get("refused") != remote_head and security_alerts:
+        security_alerts.record("deploy.refused", f"{remote_head[:7]} is not installed: {why}")
+        _write_state({**state, "refused": remote_head})
+
+
+# ── Reboot ──────────────────────────────────────────────────────────────────
+
+def _reboot_if_due(broken=False):
+    """New code runs only after a reboot. The backoff can put it off, so it is remembered until the Pi has booted."""
+    state = _read_state()
+    if "reboot_due" not in state:
+        return
+    if state["reboot_due"] != _boot_id():
+        del state["reboot_due"]
+        _write_state(state)
+        return
+    if not broken:
+        if not healthcheck._should_reboot():
+            logger.info("Skipping reboot due to backoff, trying again next time")
+            return
+        healthcheck._record_reboot()
+        events.record("pi.reboot", "auto_update: new version")
     logger.info("Rebooting after update...")
-    events.record("pi.reboot", "auto_update: new version")
     subprocess.run(["sudo", "reboot"])
 
 
 def main():
-    if MAC_SETTINGS and maintenance_now():
+    loaded = load()
+    if loaded and _in_maintenance():
         logger.info("Maintenance mode (set in the web app), not updating")
         return
     logger.info("Checking for updates...")
@@ -74,8 +195,8 @@ def main():
     if not _fetch():
         return
 
-    local_head = _get_local_head()
-    remote_head = _get_remote_head()
+    local_head = _get_head("HEAD")
+    remote_head = _get_head("origin/main")
 
     if local_head is None or remote_head is None:
         logger.error("Failed to get commit hashes")
@@ -83,24 +204,27 @@ def main():
 
     if local_head == remote_head:
         logger.info("Already up to date")
+        _reboot_if_due(broken=not loaded)
         return
 
     logger.info(f"Update available: {local_head[:7]} -> {remote_head[:7]}")
 
-    if not _announce(local_head, remote_head):
+    why = _why_not(local_head, remote_head)
+    if why:
+        _refuse(remote_head, why)
+        return
+
+    if loaded and not _announce(local_head, remote_head):
         logger.error("Not updating: the notice about it could not be sent")
         return
 
     if not _update_to(remote_head):
+        _refuse(remote_head, "git could not install it")
         return
 
-    logger.info("Update applied successfully")
-
-    if _should_reboot():
-        _record_reboot()
-        _trigger_reboot()
-    else:
-        logger.info("Skipping reboot due to backoff")
+    logger.info(f"Update applied successfully: {local_head[:7]} -> {remote_head[:7]}")
+    _write_state({"reboot_due": _boot_id()})
+    _reboot_if_due(broken=not loaded)
 
 
 if __name__ == "__main__":

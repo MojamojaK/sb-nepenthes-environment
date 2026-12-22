@@ -52,7 +52,7 @@ class TestGetConfig:
         assert result == store._config
 
     def test_loads_from_file_if_no_memory_cache(self, tmp_path):
-        config = {"meters": {"v0": {"M1": {}}}, "plugs": {"v0": {}}}
+        config = {"meters": {"v0": {"M1": {"MacAddress": "AA:BB:CC:DD:EE:FF"}}}, "plugs": {"v0": {}}}
         cache_file = tmp_path / "device_config.json"
         cache_file.write_text(json.dumps(config))
         with patch.object(store, "_CACHE_PATH", str(cache_file)):
@@ -158,9 +158,43 @@ class TestWithoutKey:
         self.fetch.assert_not_called()
 
     def test_uses_the_saved_list(self):
-        self.cache.write_text('{"meters": {"v0": {"M1": {}}}, "plugs": {"v0": {}}}')
-        assert store.refresh_config()["meters"]["v0"] == {"M1": {}}
+        self.cache.write_text('{"meters": {"v0": {"M1": {"MacAddress": "AA:BB:CC:DD:EE:FF"}}}, "plugs": {"v0": {}}}')
+        assert store.refresh_config()["meters"]["v0"] == {"M1": {"MacAddress": "AA:BB:CC:DD:EE:FF"}}
         assert not store.is_refresh_due()
 
     def test_nothing_saved_gives_an_empty_list(self):
         assert store.get_config() == {"meters": {"v0": {}}, "plugs": {"v0": {}}}
+
+
+class TestSecondCopy:
+    """The Pi can't fetch the list again, so one damaged file must not leave it without devices."""
+    LIST = {"meters": {"v0": {"M1": {"MacAddress": "AA:BB:CC:DD:EE:FF"}}}, "plugs": {"v0": {}}}
+
+    @pytest.fixture(autouse=True)
+    def files(self, tmp_path, monkeypatch):
+        self.main, self.copy = tmp_path / "list.json", tmp_path / "list.json.copy"
+        monkeypatch.setattr(store, "_CACHE_PATH", str(self.main))
+        self.main.write_text(json.dumps(self.LIST))
+        assert store._load_cache() == self.LIST
+
+    @pytest.mark.parametrize("damage", ["", "[]", "{half", '{"meters": {}}', '{"meters": {"v0": {"M1": {}}}, "plugs": {"v0": {}}}'])
+    def test_takes_over(self, damage):
+        self.main.write_text(damage)
+        assert store._load_cache() == self.LIST
+        assert json.loads(self.main.read_text()) == self.LIST
+
+    def test_follows_a_list_changed_by_hand(self):
+        new = {**self.LIST, "plugs": {"v0": {"P": {"MacAddress": "11:22:33:44:55:66"}}}}
+        self.main.write_text(json.dumps(new))
+        store._load_cache()
+        assert json.loads(self.copy.read_text()) == new
+
+    def test_an_answer_without_known_devices_is_not_believed(self):
+        with patch.object(store, "SB_TOKEN", "t"), patch.object(store, "SB_SECRET_KEY", "s"), \
+                patch.object(store, "fetch_devices", return_value=[]):
+            assert store.refresh_config() == self.LIST
+        assert json.loads(self.main.read_text()) == self.LIST
+
+    def test_an_unwritable_card(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(store, "_CACHE_PATH", str(tmp_path / "none" / "x"))
+        store._save_cache(self.LIST)

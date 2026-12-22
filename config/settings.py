@@ -36,6 +36,10 @@ class SettingsError(ValueError):
     """The document breaks a rule; the message starts with the field that does."""
 
 
+class TooFarAhead(SettingsError):
+    """An end more than a day away. Perhaps it's this Pi's clock that is behind, so it is worth asking again."""
+
+
 def _hhmm(t):
     return t.strftime("%H:%M")
 
@@ -115,7 +119,10 @@ def _until(value, field):
         return _fail(field, "must be an ISO time")
     if t.tzinfo is None:
         _fail(field, "must have an offset")
-    return t.astimezone().replace(tzinfo=None)
+    try:
+        return t.astimezone().replace(tzinfo=None)
+    except (OverflowError, OSError, ValueError):  # the year 1, or 9999
+        return _fail(field, "must be an ISO time")
 
 
 def _override(o, field):
@@ -199,6 +206,15 @@ class Settings:
         self._overrides = [_override(o, f"overrides[{i}]") for i, o in enumerate(doc["overrides"])]
         m = doc["maintenance_until"]
         self._maintenance_until = None if m is None else _until(m, "maintenance_until")
+
+    def check_ahead(self, now):
+        """For a new document. One further ahead would start by itself later, when nobody expects or announces it.
+
+        Not for the saved copy: after an outage the Pi's clock may be hours behind."""
+        ends = [(f"overrides[{i}].until", o["until"]) for i, o in enumerate(self._overrides)]
+        for field, end in [*ends, ("maintenance_until", self._maintenance_until)]:
+            if end is not None and end > now + MAX_AHEAD:
+                raise TooFarAhead(f"{field}: must be within 24 hours")
 
     # ── What the evaluators ask ─────────────────────────────────────────────
 
