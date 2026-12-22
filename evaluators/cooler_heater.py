@@ -82,12 +82,17 @@ def evaluate_desired_cooler_states(current_datetime: datetime.datetime, data):
     # Get Meter Temperature Max Diff
     temperatures = extract_temperatures(data)
     max_temperature = max(list(t for t in temperatures.values() if t is not None), default=15) # TODO: set default, probably time dependant
+    live_meters = [alias for alias, t in temperatures.items() if t is not None]
     temperatures = { alias: temperatures.get(alias, max_temperature) for alias in air_meter_aliases }
     pump_switch_state = extract_pump_switch_state(data)
     pump_element_switch_states = extract_pump_element_switch_states(data)
     air_meter_desired = { alias: math.floor((current.temperature(alias, current_datetime)) * 10.0) / 10.0 for alias in desired_temperature_map.keys()}
     air_meter_desired_diffs = { alias: math.floor((air_meter_desired[alias] - temperatures[alias]) * 10.0) / 10.0 for alias in air_meter_desired.keys() }
     pre_max_diff_temp = min(list(air_meter_desired_diffs.values())) # Positive = should warm, Negative = should cool
+    # A meter without readings borrows the warmest one's. Its own, maybe lower, target must not cool the live meters'
+    # spots below theirs, so only live meters ask for cooling. Heating still needs every target to be missed:
+    # without the dead meter's, the UV lamp would come on as a heater at night.
+    cooling_diff_temp = min([air_meter_desired_diffs[alias] for alias in live_meters], default=pre_max_diff_temp)
     logger.debug("Temperatures: %s, desired_diffs: %s, pre_max_diff_temp: %.1f", temperatures, air_meter_desired_diffs, pre_max_diff_temp)
 
     # Detect cooler frozen condition
@@ -131,7 +136,7 @@ def evaluate_desired_cooler_states(current_datetime: datetime.datetime, data):
         logger.debug("Humidity: current=%.1f desired=%.1f diff=%.1f", current_humidity, desired_humidity, max_diff_hum)
 
     # Decide ExtFan state
-    input_value = {"Temperature": pre_max_diff_temp, "Humidity": max_diff_hum}
+    input_value = {"Temperature": cooling_diff_temp, "Humidity": max_diff_hum}
     extfan_desired_state = { alias: ext_fan_state(current_datetime, input_value, current.ext_fan) for alias in extfan_aliases}
     extfan_desired_state = apply_plug_overrides(extfan_desired_state, current, current_datetime)
     logger.debug("ExtFan desired: %s", extfan_desired_state)
@@ -141,11 +146,12 @@ def evaluate_desired_cooler_states(current_datetime: datetime.datetime, data):
     # coolers when temperature is at or below desired
     ext_fan_is_on = any(extfan_desired_state.values())
     max_diff_temp = pre_max_diff_temp - (1.0 if ext_fan_is_on and pre_max_diff_temp <= current.cooler_primary else 0.0)
+    cooling_diff_temp -= 1.0 if ext_fan_is_on and cooling_diff_temp <= current.cooler_primary else 0.0
 
     # Decide pump-safe Cooler and Heater state
     cooler_overridden = any(current.plug_override(alias, current_datetime) is not None for alias in cooler_aliases)
     cooler_prime_desired_state = get_balanced_cooler_desired_state(
-        max_diff_temp, pump_element_switch_states,
+        cooling_diff_temp, pump_element_switch_states,
         primary_threshold=current.cooler_primary, secondary_threshold=current.cooler_secondary,
         rotate=not cooler_overridden)
     heater_prime_desired_state = { alias: max_diff_temp >= current.heater[alias] or uv_time_based_on(alias, current_datetime) for alias in heater_aliases}
