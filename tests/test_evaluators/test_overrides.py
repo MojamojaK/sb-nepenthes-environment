@@ -67,6 +67,44 @@ def test_freeze_pause_beats_overrides():
         assert not any(desired(data(on=(pump_alias,))).values())
 
 
+def thaw(*others, hours=1):
+    doc = settings.factory_default()
+    end = lambda h: (NOW + datetime.timedelta(hours=h)).astimezone().isoformat()
+    doc["overrides"] = [{"id": "t", "type": "thaw", "target": "cooling", "until": end(hours)}]
+    doc["overrides"] += [{"id": str(i), "type": "plug", "until": end(1), "target": t, "on": on} for i, (t, on) in enumerate(others)]
+    doc["maintenance_until"] = end(1)
+    settings.apply(doc, 2)
+
+
+def test_forced_thaw_gives_what_a_detected_freeze_gives():
+    hot = data(temperature=28, on=(pump_alias, *cooler_aliases))
+    settings.apply(settings.factory_default(), 1)
+    with patch("evaluators.cooler_heater.check_cooler_frozen", return_value=True):
+        detected = evaluate_desired_cooler_states(NOW, hot)
+    thaw()
+    with patch("evaluators.cooler_heater.check_cooler_frozen", return_value=False) as detector:
+        forced = evaluate_desired_cooler_states(NOW, hot)
+        detector.assert_called_once()  # it goes on as usual
+    assert not any(p["Desired"]["Switch"] for p in forced["plugs"]["v0"].values())
+    assert (detected.pop("cooler_frozen"), detected.pop("thaw_forced")) == (True, False)
+    assert (forced.pop("cooler_frozen"), forced.pop("thaw_forced")) == (False, True)
+    assert forced == detected
+
+
+def test_forced_thaw_beats_plug_overrides():
+    thaw(("N. Peltier Upper", True), ("N. Heater", True), (pump_alias, True), ("N. ExtFan", True))
+    assert not any(desired(data(on=(pump_alias,))).values())
+
+
+def test_cooling_resumes_when_the_thaw_ends_or_is_removed():
+    hot = data(temperature=28, on=(pump_alias,))
+    thaw(hours=0)
+    assert evaluate_desired_cooler_states(NOW, hot)["thaw_forced"] is False
+    thaw()
+    settings.apply(settings.factory_default(), 3)
+    assert all(desired(hot)[a] for a in cooler_aliases)
+
+
 def test_a_forced_cooler_does_not_rotate_the_primary_every_cycle():
     override(("N. Peltier Upper", True))
     with patch("evaluators.cooler_heater.rotate_primary_cooler") as rotate:
