@@ -206,6 +206,16 @@ def test_bad_settings_keep_the_old_ones_and_are_reported_once(client, server):
     assert len(rejected) == 1 and rejected[0]["detail"].startswith("humidity[0]")
 
 
+def test_every_settings_request_says_what_this_pi_understands(client, server):
+    doc = settings.factory_default()
+    server.config = FakeResponse(200, json.dumps({"version": 3, "settings": doc}).encode(), '"v3"')
+    send(client, 1)
+    server.config = FakeResponse(304)
+    send(client, 2)
+    asked = [headers for _, path, headers in server.requests if path == "/api/pi/config"]
+    assert [h["Nepenthes-Settings"] for h in asked] == ["thaw", "thaw"]
+
+
 def test_settings_are_not_asked_for_unless_enabled(server, tmp_path):
     c = MacClient("https://mac.example.com", "id", "secret", str(tmp_path / "q"), pull_settings=False)
     send(c, 1)

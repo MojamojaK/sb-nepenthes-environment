@@ -93,14 +93,20 @@ def evaluate_desired_cooler_states(current_datetime: datetime.datetime, data):
     # Detect cooler frozen condition
     active_cooler_count = sum(1 for alias in cooler_aliases if pump_element_switch_states.get(alias, False))
     frozen_paused = check_cooler_frozen(current_datetime, active_cooler_count, max_temperature) if COOLER_FREEZE_DETECTION_ENABLED else False
+    # The owner can force the same pause. The detector above still runs: it sees the coolers off and starts over.
+    thaw_forced = current.thaw_forced(current_datetime)
 
-    if frozen_paused:
+    if frozen_paused or thaw_forced:
         desired_humidity = current.humidity(current_datetime)
         plug_desired_state = {alias: False for alias in cooler_aliases + heater_aliases + extfan_aliases}
         plug_desired_state[pump_alias] = False
-        logger.warning("Cooler frozen: all thermal systems paused for thawing")
+        if frozen_paused:
+            logger.warning("Cooler frozen: all thermal systems paused for thawing")
+        else:
+            logger.info("Forced thaw: all thermal systems paused")
         return {
-            "cooler_frozen": True,
+            "cooler_frozen": frozen_paused,
+            "thaw_forced": thaw_forced,
             "meters": {
                 "v0": { alias: {"Desired": {
                     "Temperature": air_meter_desired[alias],
@@ -166,6 +172,7 @@ def evaluate_desired_cooler_states(current_datetime: datetime.datetime, data):
     logger.debug("Pump desired: %s, all plug desired: %s", desired_pump_switch_state, plug_desired_state)
     return {
         "cooler_frozen": False,
+        "thaw_forced": False,
         "meters": {
             "v0": { alias: {"Desired": {
                 "Temperature": air_meter_desired[alias],

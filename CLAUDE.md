@@ -27,7 +27,7 @@ uv run pytest --cov-report=html
 - `executors/` — Side-effect modules that act on evaluated data (BLE toggle, MQTT publish, heartbeat file write). Each exposes a `task(data)` function.
 - `config/` — Static configuration (device aliases, desired states, thresholds).
 - `drivers/` — Low-level BLE and SwitchBot API drivers.
-- `config/settings.py` — What the web app can change (schedules, thresholds, overrides, maintenance). Checks every document from the Mac; without a good one the values in `config/desired_states.py` apply. The same rules are in nepenthes-server's `src/settings.mjs`: change both.
+- `config/settings.py` — What the web app can change (schedules, thresholds, overrides, forced thaw, maintenance). Checks every document from the Mac; without a good one the values in `config/desired_states.py` apply. The same rules are in nepenthes-server's `src/settings.mjs`: change both. A new kind of setting is announced in `SETTINGS_SUPPORT` (`drivers/mac_client.py`), so the server never sends it to a Pi that would refuse it.
 - `executors/mac_push.py`, `drivers/mac_client.py` — Once a minute, sends readings and events to nepenthes-server and fetches settings, from its own thread. The control loop must never wait for it. Unsent readings wait in `data/mac_queue.jsonl` (24 hours).
 - `helpers/` — Small utilities (deep_update, etc.).
 - `nepenthes.py` — Main entry point; runs the evaluate → execute pipeline.
