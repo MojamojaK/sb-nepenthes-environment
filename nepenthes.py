@@ -19,6 +19,7 @@ from executors import desired_states as execute_desired_states
 from executors import heartbeat as execute_heartbeat
 from executors import log_push as execute_log_push
 from executors import mac_push as execute_mac_push
+from executors import key_watch as execute_key_watch
 from helpers import events
 
 logger = setup_logger("nepenthes", debug_minutes=5,
@@ -46,6 +47,7 @@ def _process(data):
     data = deep_update(data, execute_heartbeat.task(data))
     data = deep_update(data, execute_log_push.task(data))
     data = deep_update(data, execute_mac_push.task(data))
+    data = deep_update(data, execute_key_watch.task(data))  # last: the whole cycle got through
     return data
 
 
