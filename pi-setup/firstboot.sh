@@ -7,7 +7,7 @@ set -euxo pipefail
 exec >>/var/log/nepenthes-setup.log 2>&1
 date
 
-U=kazuki_fujita
+U=$(id -nu 1000)  # the user made in Raspberry Pi Imager
 H=/home/$U
 S=/boot/firmware/nepenthes-setup
 P=$H/bin/nepenthes
@@ -62,7 +62,7 @@ getcap "$(find "$P/.venv" -name bluepy-helper)"
 # This Pi runs whatever lands on main, so full passwordless sudo would make a push to main root.
 # limit-sudo.sh also removes the NOPASSWD:ALL file Raspberry Pi Imager/cloud-init writes. It needs the
 # user to have a password (set it in Imager); without one, cron keeps full passwordless sudo until
-# `sudo passwd kazuki_fujita && sudo bash ~/bin/nepenthes/pi-setup/limit-sudo.sh` is run by hand.
+# `sudo passwd <user> && sudo bash ~/bin/nepenthes/pi-setup/limit-sudo.sh` is run by hand.
 if ! bash "$P/pi-setup/limit-sudo.sh" "$U"; then
   echo "WARNING: passwordless sudo NOT limited; see the comment above limit-sudo.sh in firstboot.sh"
   echo "$U ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/010-$U-nopasswd
@@ -84,12 +84,12 @@ bash "$P/pi-setup/trim-services.sh" || echo "WARNING: services NOT trimmed; run 
 as_user "echo '{\"timestamp\": \"'\$(date +%Y-%m-%dT%H:%M:%S.%6N)'\"}' > $P/data/heartbeat.json"
 
 # Cron takes over from here: healthcheck starts nepenthes in tmux within a minute
-as_user 'crontab -' <<'EOF'
-PATH=/home/kazuki_fujita/.local/bin:/usr/local/bin:/usr/bin:/bin
+as_user 'crontab -' <<EOF
+PATH=$H/.local/bin:/usr/local/bin:/usr/bin:/bin
 UV_NO_DEV=1
 UV_NO_SYNC=1
-* * * * * cd ~/bin/nepenthes && uv run healthcheck.py || logger -t nepenthes-cron "healthcheck.py failed ($?)"
-*/30 * * * * cd ~/bin/nepenthes && uv run auto_update.py || logger -t nepenthes-cron "auto_update.py failed ($?)"
+* * * * * cd ~/bin/nepenthes && uv run healthcheck.py || logger -t nepenthes-cron "healthcheck.py failed (\$?)"
+*/30 * * * * cd ~/bin/nepenthes && uv run auto_update.py || logger -t nepenthes-cron "auto_update.py failed (\$?)"
 EOF
 
 # Secrets no longer needed on the FAT boot partition
