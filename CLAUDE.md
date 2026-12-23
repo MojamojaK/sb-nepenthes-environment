@@ -41,13 +41,15 @@ Before changing anything, `git fetch` and compare with what the Pi runs (`ssh pi
 
 ### The Pi
 
-- SSH alias: `pi0` (<PI_ADDRESS>), user `<PI_USER>`, key auth (`<SSH_KEY>`). Use `ssh -o BatchMode=yes pi0 ...` so a broken key fails fast instead of hanging on a password prompt.
-- Raspberry Pi Zero W (Rev 1.1, not Zero 2 W): armv6l, 429 MB RAM. Hostname `nepenthes`. Raspberry Pi OS 32-bit, Debian 13 (trixie), system Python 3.13. Everything is slow. The desktop packages are installed but don't start (`multi-user.target` since 2026-12-22), and nobody is logged in on the screen automatically.
+This repo is public. Private values are placeholders in `<ANGLE_BRACKETS>`; the real ones are on the owner's Mac in `~/.config/sb-nepenthes-environment/pi-details.md`. Never write them into this repo, a commit message or a PR.
+
+- SSH alias: `pi0` (set up in the Mac's `~/.ssh/config`). Use `ssh -o BatchMode=yes pi0 ...` so a broken key fails fast instead of hanging on a password prompt.
+- Raspberry Pi Zero W (Rev 1.1, not Zero 2 W): armv6l, 429 MB RAM. Raspberry Pi OS 32-bit, Debian 13 (trixie), system Python 3.13. Everything is slow. The desktop packages are installed but don't start (`multi-user.target` since 2026-12-22), and nobody is logged in on the screen automatically.
 - Installed fresh on 2026-10-27 (see "Fresh install"). The previous SD card (Raspbian 11 bullseye, Python 3.9) can no longer run `main`, which requires Python 3.11+.
-- Passwordless sudo: see the private note.
+- Passwordless sudo covers only what healthcheck/auto_update run from cron; `pi-setup/limit-sudo.sh` holds the list. Anything else, apt included, asks for the user's password every time, so the user runs it from an interactive `ssh -t pi0`. If you add a new `sudo` call to the code, add it to `limit-sudo.sh` and re-run it on the Pi first, or cron will fail on it. The rollback is in the private note.
 - The project lives at `~/bin/nepenthes`, cloned over HTTPS (the repo is public, so the Pi has no GitHub key). nepenthes runs in tmux session `nep-session` (`uv run nepenthes.py`); it is not a systemd service.
 - Cron (`crontab -l`): `healthcheck.py` every minute, `auto_update.py` every 30 minutes.
-- Network: NetworkManager, static `<PI_ADDRESS>/24` set via cloud-init `network-config` on the boot partition.
+- Network: NetworkManager, static address set via cloud-init `network-config` on the boot partition.
 
 ### Things that reboot the Pi
 
@@ -123,7 +125,7 @@ A plug that is seen but **refuses its connection, goes silent, or says yes and d
 
 How the Pi was set up on 2026-10-27. Downtime was ~30 minutes, and nothing had to be typed on the Pi.
 
-1. **Flash** a new SD card with Raspberry Pi Imager: device "Raspberry Pi Zero", OS "Raspberry Pi OS Lite (32-bit)" (64-bit will not boot on armv6). Customisation: hostname `nepenthes`, user `<PI_USER>` with a password (firstboot needs it to limit passwordless sudo; keep it in the password manager), Wi-Fi with country JP, timezone `Asia/Tokyo`, SSH public-key only with the Mac's `<SSH_KEY>.pub`.
+1. **Flash** a new SD card with Raspberry Pi Imager: device "Raspberry Pi Zero", OS "Raspberry Pi OS Lite (32-bit)" (64-bit will not boot on armv6). Customisation: hostname `<PI_HOSTNAME>`, user `<PI_USER>` with a password (firstboot needs it to limit passwordless sudo; keep it in the password manager), Wi-Fi with country JP, timezone `Asia/Tokyo`, SSH public-key only with the Mac's `<SSH_KEY>.pub`.
 2. **Static IP:** with the card mounted on the Mac (`/Volumes/bootfs`), edit `network-config` so `wlan0` has `dhcp4: false`, `addresses: [<PI_ADDRESS>/24]`, `routes: [{to: default, via: <ROUTER_ADDRESS>}]`, `nameservers: {addresses: [<ROUTER_ADDRESS>, 1.1.1.1]}`. Never print this file: it holds the Wi-Fi password.
 3. **Stage the setup** on the boot partition, copying secrets straight from the running Pi (no copy left on the Mac):
    ```
@@ -165,11 +167,11 @@ The Pi has no hardware clock. After an unclean reboot it starts from the last sa
 - **OS updates are manual** (see "OS patching"), about once a month: an unattended upgrade can load the Zero so much that the heartbeat goes stale, and healthcheck would then reboot it in the middle of dpkg.
 - **Dev dependencies stay off the Pi:** crontab sets `UV_NO_DEV=1`, so `uv run`/`uv sync` skip the dev group (pytest etc.). Dependabot alerts with `scope: development` therefore don't affect the Pi.
 - **Secrets:** `.env` and the AWS IoT key/cert in `~/.config/` should be mode 600.
-- **SSH:** key-only. Raspberry Pi Imager sets `ssh_pwauth: false`; root has no password or key.
+- **SSH:** key-only; keep it that way.
 - **`pi-setup/trim-services.sh`** (by hand with sudo): turns off avahi, cups, nfs-blkmap and the sound services. `--undo` brings them back.
 - **If the Pi or its SD card is stolen:** the card isn't encrypted. Revoke, in this order: the IoT certificate (AWS IoT), the Cloudflare Access service token, the key-watch token (keyward), then change the Wi-Fi password. The first can send fake heartbeats and notices, the second can read and send data on the Mac server. Nothing on the card can switch a plug over the internet or push to GitHub.
 - **Bluetooth:** SwitchBot plugs take commands from anyone in range, without a password. The notice `plug.refused` and the readings are what would show it.
 - **Logs:** `data/nepenthes.log` keeps 7 days, `nepenthes_state.log` 2 days (about 150 MB).
-- **IPv6:** off on `wlan0` (`/etc/sysctl.d/90-nepenthes-no-ipv6.conf`, written by `pi-setup/disable-ipv6.sh` since the 2026-12-19 security review). NetworkManager ignores IPv6 here, but the kernel still took a public, MAC-based address from the router and sshd listened on it. Undo: `sudo bash ~/bin/nepenthes/pi-setup/disable-ipv6.sh --undo`.
+- **IPv6:** off on `wlan0` (`/etc/sysctl.d/90-nepenthes-no-ipv6.conf`, written by `pi-setup/disable-ipv6.sh` since the 2026-12-19 security review). Without it the kernel takes a public address from the router, although NetworkManager ignores IPv6. Undo: `sudo bash ~/bin/nepenthes/pi-setup/disable-ipv6.sh --undo`.
 - **GitHub:** the Pi has no GitHub credentials. It pulls the public repo over HTTPS.
 - To audit: `uv export --frozen --all-groups --no-hashes --no-emit-project -o req.txt && uvx pip-audit -r req.txt --no-deps --disable-pip`. pip-audit evaluates environment markers for the *local* Python, so if the lock has version-specific pins (two versions of one package), audit the other one explicitly. For code, run `uvx bandit -r . -x ./.venv,./tests,./htmlcov`.
