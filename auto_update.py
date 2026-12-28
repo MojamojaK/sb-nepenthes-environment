@@ -113,12 +113,17 @@ def _changed(*args):
 
 
 def _why_not(local_head, remote_head):
-    """Why this commit can't or shouldn't be installed, or None. Nothing has been changed or announced yet."""
+    """Why this commit shouldn't be installed, or None. Runs nothing of the new version: it isn't announced yet."""
     if _git(["merge-base", "--is-ancestor", local_head, remote_head]).returncode != 0:
         return "main was rewritten, or this Pi has commits of its own"
     edited = _changed("HEAD") & _changed(local_head, remote_head)
     if edited:
         return "edited on the Pi: " + ", ".join(sorted(edited))
+    return None
+
+
+def _why_not_loading(remote_head):
+    """Why the new version doesn't load, or None. This runs its code, so only after the owner was told."""
     archive = _git(["archive", remote_head], text=False)
     if archive.returncode != 0:
         return "can't read the new version"
@@ -138,13 +143,18 @@ def _why_not(local_head, remote_head):
 
 
 def _announce(local_head, remote_head):
-    """Tell the owner about new code before it can run: afterwards it could stop the message.
+    """Tell the owner about new code before any of it runs, the loading test included: it could stop the message.
 
-    False when the message didn't get out; the update then waits for the next run."""
+    Once per commit. False when the message didn't get out; the update then waits for the next run."""
+    if _read_state().get("announced") == remote_head:
+        return True
     log = _git(["log", "--format=%h %an: %s", f"{local_head}..{remote_head}"])
     commits = log.stdout.splitlines() or [remote_head[:7]]
     security_alerts.record("deploy", f"{local_head[:7]} -> {remote_head[:7]}, {len(commits)} commit(s). {'; '.join(commits)}")
-    return security_alerts.flush(force=True)
+    if not security_alerts.flush(force=True):
+        return False
+    _write_state({**_read_state(), "announced": remote_head})
+    return True
 
 
 def _update_to(commit):
@@ -216,6 +226,11 @@ def main():
 
     if loaded and not _announce(local_head, remote_head):
         logger.error("Not updating: the notice about it could not be sent")
+        return
+
+    why = _why_not_loading(remote_head)
+    if why:
+        _refuse(remote_head, why)
         return
 
     if not _update_to(remote_head):

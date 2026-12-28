@@ -102,6 +102,22 @@ def test_password_login_has_no_key(watching, notices):
     "Invalid user admin from 10.0.0.9 port 5",
     "Connection closed by authenticating user me 10.0.0.9 port 5 [preauth]",
     "Disconnected from authenticating user me 10.0.0.9 port 5 [preauth]",
+    "Connection closed by invalid user  10.0.0.9 port 5 [preauth]",
+    "Connection reset by authenticating user me 10.0.0.9 port 5 [preauth]",
+    "Connection reset by invalid user admin 10.0.0.9 port 5 [preauth]",
+    "Failed publickey for me from 10.0.0.9 port 5 ssh2: ED25519 SHA256:abc",
+    "error: maximum authentication attempts exceeded for me from 10.0.0.9 port 5 ssh2 [preauth]",
+    "error: maximum authentication attempts exceeded for invalid user root from 10.0.0.9 port 5 ssh2 [preauth]",
+    "Disconnecting authenticating user me 10.0.0.9 port 5: Too many authentication failures [preauth]",
+    # A false address in the name, or in what the caller sends later
+    "Invalid user x from 10.6.6.6 port 7 from 10.0.0.9 port 5",
+    "Invalid user from 10.6.6.6 port 7 ssh2 from 10.0.0.9 port 5",
+    "Failed password for invalid user x from 10.6.6.6 port 7 ssh2 from 10.0.0.9 port 5 ssh2",
+    "Connection closed by invalid user x 10.6.6.6 port 7 [preauth] 10.0.0.9 port 5 [preauth]",
+    "Disconnecting invalid user 10.6.6.6 port 7: Too many authentication failures 10.0.0.9 port 5: "
+    "Too many authentication failures [preauth]",
+    "Disconnecting authenticating user me 10.0.0.9 port 5: Change of username or service not allowed: "
+    "(me,ssh-connection) -> (x 10.6.6.6 port 7,ssh-connection) [preauth]",
 ])
 def test_refused_login_alerts_once_an_hour(watching, notices, message):
     watching.add("sshd-session", message)
@@ -114,6 +130,20 @@ def test_refused_login_alerts_once_an_hour(watching, notices, message):
     watching.add("sshd-session", message)
     journal_watch.check(NOW + datetime.timedelta(minutes=61))
     assert len(notices) == 2
+
+
+@pytest.mark.parametrize("message", [
+    # The end is the caller's own text, so the address can't be told; sshd logs "Invalid user" or the end of the
+    # connection too, and that gives the notice.
+    "Failed publickey for me from 10.0.0.9 port 5 ssh2: ED25519-CERT SHA256:abc ID x from 10.6.6.6 port 7 ssh2 "
+    "(serial 0) CA ED25519 SHA256:def",
+    "Disconnecting invalid user x 10.0.0.9 port 5: Change of username or service not allowed: "
+    "(x,ssh-connection) -> (y 10.6.6.6 port 7,ssh-connection) [preauth]",
+])
+def test_no_address_is_better_than_a_false_one(watching, notices, message):
+    watching.add("sshd-session", message)
+    journal_watch.check(NOW)
+    assert notices == []
 
 
 SUDO = "me : PWD=/home/me ; USER=root ; COMMAND="
