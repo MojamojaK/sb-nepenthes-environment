@@ -102,18 +102,36 @@ def test_a_commit_that_does_not_load_is_refused_once_and_its_repair_installed(wo
     world.push(files)
     for _ in range(3):
         auto_update.main()
-    assert world.kinds() == ["deploy.refused"] and reason in world.notices[0][1]
+    assert world.kinds() == ["deploy", "deploy.refused"] and reason in world.notices[1][1]
     assert not world.up_to_date() and world.reboots == []
     world.push(GOOD, "Repair")
     auto_update.main()
-    assert world.kinds() == ["deploy.refused", "deploy"] and world.up_to_date()
+    assert world.kinds() == ["deploy", "deploy.refused", "deploy"] and world.up_to_date()
+
+
+@pytest.mark.parametrize("name", ["healthcheck.py", "auto_update.py", "compileall.py"])
+def test_nothing_of_a_new_version_runs_before_the_owner_was_told(world, monkeypatch, tmp_path, name):
+    ran = tmp_path / "ran"
+    seen_when_told = []
+    world.push({name: f"open({str(ran)!r}, 'w').close()\n" + GOOD.get(name, "def compile_dir(*a, **k):\n    return True\n")})
+
+    def flush(force=False):
+        seen_when_told.append(ran.exists())
+        return world.delivered
+    monkeypatch.setattr(security_alerts, "flush", flush)
+    world.delivered = False
+    auto_update.main()
+    assert seen_when_told == [False] and not ran.exists()
+    world.delivered = True
+    auto_update.main()
+    assert seen_when_told == [False, False] and ran.exists() and world.up_to_date()
 
 
 def test_a_commit_that_hangs_while_loading(world, monkeypatch):
     world.push({"healthcheck.py": "import time\ntime.sleep(60)\n"})
     monkeypatch.setattr(auto_update, "GIT_TIMEOUT", 3)
     auto_update.main()
-    assert "hangs" in world.notices[0][1] and not world.up_to_date()
+    assert "hangs" in world.notices[1][1] and not world.up_to_date()
 
 
 def test_a_file_edited_on_the_pi_alerts_once_not_every_half_hour(world):

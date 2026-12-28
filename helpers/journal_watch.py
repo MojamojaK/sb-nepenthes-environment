@@ -27,8 +27,15 @@ JOURNALCTL = ["journalctl", "--quiet", "--no-pager", "--output=json"]
 SOURCES = ["-t", "sshd", "-t", "sshd-session", "-t", "sudo", "-t", "passwd", "-t", "nepenthes-cron"]
 
 ACCEPTED = re.compile(r"Accepted (\S+) for (\S+) from (\S+) port \d+ ssh2(?:: \S+ (\S+))?")
-REFUSED = re.compile(r"(?:Failed \S+ for|Invalid user|Connection closed by (?:authenticating|invalid) user|"
-                     r"Disconnected from (?:authenticating|invalid) user).*?(?:from )?(\d+\.\d+\.\d+\.\d+|[0-9a-f:]*:[0-9a-f:]+) port")
+# Refused logins. Whoever tries picks the name, and can put a false address in it. sshd says "authenticating" only for
+# an account that exists: one word, with the address right after it. Any other name can hold anything, so there the
+# address counts only at the end of the message, where nothing the caller chose can follow.
+_ADDRESS = r"([0-9a-fA-F.:]+)(?:%\S+)? port \d+"
+_ENDED = r"(?:Connection (?:closed|reset) by|Disconnected from|Disconnecting)"
+REFUSED_KNOWN = re.compile(rf"{_ENDED} authenticating user \S+ {_ADDRESS}\b")
+REFUSED = re.compile(r"(?:error: )?(?:Failed \S+ for|Invalid user|maximum authentication attempts exceeded for|"
+                     rf"{_ENDED} invalid user) .* {_ADDRESS}"
+                     r"(?: ssh2(?:: \S+ SHA256:\S+)?|: Too many authentication failures)?(?: \[preauth\])?")
 SUDO = re.compile(r"\s*(\S+) : (.*?)COMMAND=(.*)", re.DOTALL)
 # What healthcheck and auto_update run (pi-setup/limit-sudo.sh allows exactly these without a password)
 ROUTINE = re.compile(r"/usr/sbin/reboot|/usr/sbin/setcap cap_net_raw,cap_net_admin\+eip \S+/bluepy-helper|"
@@ -90,7 +97,7 @@ def _inspect(message, source, state, now):
                 state["known"].append(pair)
             security_alerts.record("ssh.new_login" if new else "ssh.login",
                                    f"{user} from {address} with {key or method}", alert=new)
-        elif m := REFUSED.match(message):
+        elif m := REFUSED_KNOWN.match(message) or REFUSED.fullmatch(message):
             _once(state, now, "ssh.refused", f"from {m[1]}")
     elif source == "sudo":
         if m := SUDO.match(message):

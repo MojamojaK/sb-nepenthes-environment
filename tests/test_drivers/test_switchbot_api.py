@@ -15,7 +15,7 @@ class TestDeviceIdToMac:
         assert _device_id_to_mac("aabbccddeeff") == "AA:BB:CC:DD:EE:FF"
 
     def test_mixed_case(self):
-        assert _device_id_to_mac("48Ca43c3E5AE") == "48:CA:43:C3:E5:AE"
+        assert _device_id_to_mac("02Ab34cD56eF") == "02:AB:34:CD:56:EF"
 
 
 class TestBuildHeaders:
