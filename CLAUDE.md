@@ -21,6 +21,14 @@ uv run pytest
 uv run pytest --cov-report=html
 ```
 
+### Integration tests
+
+`tests/integration/` starts the real `nepenthes.py`, `healthcheck.py` and `auto_update.py` as processes in a made-up world
+(`world.py`: meters, plugs, air and clock; `cloud.py`: AWS, Mac server, key-watch, SwitchBot). They run with `uv run pytest`;
+alone: `uv run pytest --no-cov tests/integration`. What happened in each test is in `tests/integration/last-run/<test>/timeline.txt`
+(not in git). They never reach a real device or service, and refuse to run on the Pi. What differs from the real thing is
+listed in `tests/integration/README.md`.
+
 ## Architecture
 
 - `evaluators/` — Pure-logic modules that inspect device data and annotate it (e.g. validity checks, overload detection, heartbeat decisions). Each evaluator exposes a `task(data)` function.
