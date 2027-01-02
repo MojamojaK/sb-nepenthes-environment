@@ -153,7 +153,23 @@ def _announce(local_head, remote_head):
     security_alerts.record("deploy", f"{local_head[:7]} -> {remote_head[:7]}, {len(commits)} commit(s). {'; '.join(commits)}")
     if not security_alerts.flush(force=True):
         return False
-    _write_state({**_read_state(), "announced": remote_head})
+    state = _read_state()
+    state.pop("refused", None)  # a refusal from here on is news again
+    _write_state({**state, "announced": remote_head})
+    return True
+
+
+def _take_back_refusal(remote_head):
+    """A refused commit that passes a later try must not be installed while the owner's last news is that it isn't.
+
+    Once per commit. False when the message didn't get out; the update then waits for the next run."""
+    state = _read_state()
+    if state.get("refused") != remote_head or state.get("taken_back") == remote_head:
+        return True
+    security_alerts.record("deploy", f"{remote_head[:7]} was refused before, but passes now: it is being installed after all")
+    if not security_alerts.flush(force=True):
+        return False
+    _write_state({**state, "taken_back": remote_head})
     return True
 
 
@@ -165,12 +181,15 @@ def _update_to(commit):
     return result.returncode == 0
 
 
-def _refuse(remote_head, why):
+def _refuse(remote_head, why, tried=False):
     """Once per commit, not every 30 minutes through the night."""
     logger.error(f"Not updating to {remote_head[:7]}: {why}")
     state = _read_state()
     if state.get("refused") != remote_head and security_alerts:
-        security_alerts.record("deploy.refused", f"{remote_head[:7]} is not installed: {why}")
+        ran = "its code may have run in the loading test" if tried else "none of its code ran in this try"
+        # The reason comes last: it can be long, and a notice is cut off at the end.
+        security_alerts.record("deploy.refused", f"{remote_head[:7]} is not installed for now, the next try is in "
+                                                 f"30 minutes ({ran}): {why}")
         _write_state({**state, "refused": remote_head})
 
 
@@ -230,11 +249,15 @@ def main():
 
     why = _why_not_loading(remote_head)
     if why:
-        _refuse(remote_head, why)
+        _refuse(remote_head, why, tried=True)
+        return
+
+    if loaded and not _take_back_refusal(remote_head):
+        logger.error("Not updating: the notice about it could not be sent")
         return
 
     if not _update_to(remote_head):
-        _refuse(remote_head, "git could not install it")
+        _refuse(remote_head, "git could not install it", tried=True)
         return
 
     logger.info(f"Update applied successfully: {local_head[:7]} -> {remote_head[:7]}")

@@ -134,6 +134,58 @@ def test_a_commit_that_hangs_while_loading(world, monkeypatch):
     assert "hangs" in world.notices[1][1] and not world.up_to_date()
 
 
+def fail_loading(monkeypatch, times):
+    """The loading test fails this many times, as on a slow Pi, and is the real one after that."""
+    real, left = auto_update._why_not_loading, [times]
+
+    def check(commit):
+        left[0] -= 1
+        return "the new version hangs while loading" if left[0] >= 0 else real(commit)
+    monkeypatch.setattr(auto_update, "_why_not_loading", check)
+
+
+def test_a_refused_commit_that_passes_later_is_not_installed_silently(world, monkeypatch):
+    fail_loading(monkeypatch, 2)
+    world.push({"helpers/thing.py": "x = 2\n"})
+    auto_update.main()
+    auto_update.main()
+    assert world.kinds() == ["deploy", "deploy.refused"] and not world.up_to_date()
+    assert "next try" in world.notices[1][1] and "may have run" in world.notices[1][1]
+    world.delivered = False
+    auto_update.main()
+    assert not world.up_to_date() and world.reboots == []
+    world.delivered = True
+    auto_update.main()
+    assert world.kinds()[-1] == "deploy" and "after all" in world.notices[-1][1]
+    assert world.up_to_date() and len(world.reboots) == 1
+
+
+def test_the_second_notice_is_sent_once_while_git_cannot_install(world, monkeypatch):
+    fail_loading(monkeypatch, 1)
+    world.push({"helpers/thing.py": "x = 2\n"})
+    real = auto_update._update_to
+    monkeypatch.setattr(auto_update, "_update_to", lambda commit: False)
+    for _ in range(4):
+        auto_update.main()
+    assert world.kinds() == ["deploy", "deploy.refused", "deploy"] and not world.up_to_date()
+    monkeypatch.setattr(auto_update, "_update_to", real)
+    auto_update.main()
+    assert world.kinds() == ["deploy", "deploy.refused", "deploy"] and world.up_to_date()
+
+
+def test_a_commit_refused_before_it_was_announced(world, monkeypatch):
+    """First for a file edited on the Pi, then by the loading test: both are told, and so is the installation."""
+    fail_loading(monkeypatch, 1)
+    (world.pi / "healthcheck.py").write_text("MAINTENANCE = True\n")
+    world.push({"healthcheck.py": "import helpers.thing\nx = 3\n"})
+    auto_update.main()
+    assert "none of its code ran" in world.notices[0][1]
+    git(world.pi, "checkout", "healthcheck.py")
+    auto_update.main()
+    auto_update.main()
+    assert world.kinds() == ["deploy.refused", "deploy", "deploy.refused", "deploy"] and world.up_to_date()
+
+
 def test_a_file_edited_on_the_pi_alerts_once_not_every_half_hour(world):
     (world.pi / "healthcheck.py").write_text("MAINTENANCE = True\n")
     world.push({"healthcheck.py": "import helpers.thing\nx = 3\n"})
