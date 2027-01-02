@@ -192,6 +192,7 @@ class Mac:
         self.world = world
         self.cycles, self.events = [], []
         self.settings = None      # (version, document)
+        self.config_status = None  # the same for the settings only
         self.status = None        # answer everything with this instead (530: Cloudflare can't reach the Mac)
         self.refused = 0
         self.https = Https(certificates, self._answer)
@@ -207,13 +208,16 @@ class Mac:
                 cycles = json.loads(body)["cycles"]
                 if not all(re.search(r"T\d\d:\d\d.*[+-]\d\d:\d\d$", c["cycle_at"]) for c in cycles):
                     return 400, {"error": "BAD_REQUEST", "message": "cycle_at"}, {}
-                self.cycles += cycles
+                known = {c["cycle_at"] for c in self.cycles}  # one sent twice is stored once
+                self.cycles += [c for c in cycles if c["cycle_at"] not in known]
                 return 200, {"ok": True, "stored": len(cycles)}, {}
             if (method, path) == ("POST", "/api/pi/events"):
                 events = json.loads(body)["events"]
                 self.events += events
                 return 200, {"ok": True, "stored": len(events)}, {}
             if (method, path) == ("GET", "/api/pi/config"):
+                if self.config_status:
+                    return self.config_status, {"error": "made up"}, {}
                 if self.settings is None:
                     return 204, None, {}
                 version, document = self.settings

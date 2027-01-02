@@ -46,7 +46,7 @@ class FakeServer:
             if any(self.refuse(c) for c in cycles):
                 self._res = FakeResponse(400, b"bad")
             else:
-                self.cycles += cycles
+                self.cycles += [c for c in cycles if c not in self.cycles]  # one sent twice is stored once
         elif path == "/api/pi/events":
             self.events += json.loads(body)["events"]
         elif path == "/api/pi/config":
@@ -268,10 +268,47 @@ def test_a_refused_probe_still_means_the_server_is_there(client, server):
     server.down = True
     send(client, 1)
     server.down = False
-    server.config = FakeResponse(400, b"bad")  # both for the probe and for the settings request
+    server.refuse = lambda cycle: cycle["n"] == 1
+    send(client, 2)
+    assert numbers(server) == [2]
+
+
+def test_refused_settings_request_keeps_the_settings(client, server):
+    server.config = FakeResponse(400, b"bad")
+    send(client, 1)
+    assert numbers(server) == [1] and settings.active().version == 0
+
+
+@pytest.mark.parametrize("status", [500, 503, 403])
+def test_a_failing_settings_route_holds_up_no_readings(client, server, caplog, status):
+    server.config = FakeResponse(status)
+    send(client, 1)
+    send(client, 2)
+    server.down = True
+    send(client, 3)
+    server.down = False
+    send(client, 4)
+    assert numbers(server) == [1, 2, 3, 4] and client._read_queue() == []
+    assert caplog.text.count("No settings from the Mac server") == 1
+
+
+def test_the_probe_skips_half_a_line(client, server):
+    server.down = True
+    send(client, 1)
+    with open(client._queue_path) as f:
+        good = f.read()
+    with open(client._queue_path, "w") as f:
+        f.write(good[:5] + "\n" + good)
+    server.down = False
     send(client, 2)
     assert numbers(server) == [1, 2]
-    assert settings.active().version == 0
+
+
+def test_no_probe_without_a_readable_queue(client):
+    assert client._oldest_queued() is None
+    with open(client._queue_path, "w") as f:
+        f.write("{\n")
+    assert client._oldest_queued() is None
 
 
 def test_half_an_event_is_skipped_and_refused_events_are_dropped(client, server, monkeypatch):

@@ -34,6 +34,10 @@ class Unreachable(Exception):
     """The Mac, the tunnel or Access didn't take the request; try again next minute."""
 
 
+class ErrorAnswer(Unreachable):
+    """An answer came, but not a usable one: HTTP 5xx, or Access said no."""
+
+
 class Refused(Exception):
     """The server understood the request and won't ever take this body."""
 
@@ -58,6 +62,7 @@ class MacClient:
         self._etag = None
         self._too_far_ahead = None
         self._reachable = None
+        self._settings_failed = False
 
     # ── Called by the control loop ──────────────────────────────────────────
 
@@ -115,7 +120,7 @@ class MacClient:
         if res.status in (400, 413):
             raise Refused(f"HTTP {res.status} {data[:200]!r}")
         if res.status not in (200, 204, 304):
-            raise Unreachable(f"HTTP {res.status}")
+            raise ErrorAnswer(f"HTTP {res.status}")
         return res, data
 
     # Readings
@@ -134,14 +139,17 @@ class MacClient:
 
     def _send_cycles(self, conn, new):
         if self._reachable is False:
-            # Reading a day's queue is slow on a Pi Zero, so first see whether anyone answers.
+            # Reading a day's queue is slow on a Pi Zero, so first see whether the oldest reading is taken. It goes out
+            # again with the rest, which is safe. Asking another path would say nothing about this one.
             self._append_queue(new)
             new = []
             self._trim_queue()
-            try:
-                self._request(conn, "GET", "/api/pi/config")
-            except Refused:
-                pass
+            oldest = self._oldest_queued()
+            if oldest:
+                try:
+                    self._request(conn, "POST", "/api/pi/ingest", '{"cycles":[' + oldest + "]}")
+                except Refused:
+                    pass
         queued = self._read_queue()
         pending = queued + new
         sent = 0
@@ -158,6 +166,19 @@ class MacClient:
                 self._append_queue(new)
             elif left or queued:
                 self._write_queue(left[-MAX_QUEUED:])
+
+    def _oldest_queued(self):
+        try:
+            with open(self._queue_path, encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        json.loads(line)
+                        return line.strip()
+                    except ValueError:
+                        pass
+        except (OSError, ValueError):
+            pass
+        return None
 
     def _read_queue(self):
         try:
@@ -256,6 +277,13 @@ class MacClient:
         except Refused as e:
             logger.error("Mac server refused the settings request: %s", e)
             return
+        except ErrorAnswer as e:
+            # The readings just got through, so this is about the settings only: no new ones this time
+            if not self._settings_failed:
+                logger.warning("No settings from the Mac server, keeping v%s: %s", settings.active().version, e)
+            self._settings_failed = True
+            return
+        self._settings_failed = False
         if res.status != 200:
             return
         etag = res.getheader("ETag")
