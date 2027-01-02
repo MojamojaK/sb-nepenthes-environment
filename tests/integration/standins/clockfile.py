@@ -20,7 +20,7 @@ class ClockFile:
         return struct.unpack_from("d", self._map, 0)[0]
 
     def polls(self):
-        """How often the program has asked Bluetooth for the next advert: what came before has been taken in."""
+        """How often the program has begun to wait for a Bluetooth program: what came before has been taken in."""
         return struct.unpack_from("Q", self._map, 8)[0]
 
     def _locked(self, change):

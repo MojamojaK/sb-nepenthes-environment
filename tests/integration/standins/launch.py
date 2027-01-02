@@ -58,6 +58,7 @@ class Poll:
 
 def fake_select(r, w, x, timeout=None):
     end = None if timeout is None else clock.now() + timeout
+    clock.count_poll()
     found = _until(lambda: (lambda f: f if any(f) else None)(_select(r, w, x, 0.02)), end)
     return found or ([], [], [])
 
