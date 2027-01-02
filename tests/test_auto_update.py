@@ -142,6 +142,7 @@ def fail_loading(monkeypatch, times):
         left[0] -= 1
         return "the new version hangs while loading" if left[0] >= 0 else real(commit)
     monkeypatch.setattr(auto_update, "_why_not_loading", check)
+    return left
 
 
 def test_a_refused_commit_that_passes_later_is_not_installed_silently(world, monkeypatch):
@@ -160,17 +161,24 @@ def test_a_refused_commit_that_passes_later_is_not_installed_silently(world, mon
     assert world.up_to_date() and len(world.reboots) == 1
 
 
-def test_the_second_notice_is_sent_once_while_git_cannot_install(world, monkeypatch):
-    fail_loading(monkeypatch, 1)
+def test_the_last_news_is_true_while_git_cannot_install(world, monkeypatch):
+    fails = fail_loading(monkeypatch, 1)
     world.push({"helpers/thing.py": "x = 2\n"})
     real = auto_update._update_to
     monkeypatch.setattr(auto_update, "_update_to", lambda commit: False)
     for _ in range(4):
         auto_update.main()
-    assert world.kinds() == ["deploy", "deploy.refused", "deploy"] and not world.up_to_date()
+    told = ["deploy", "deploy.refused", "deploy", "deploy.refused"]
+    assert world.kinds() == told and "without another notice" in world.notices[-1][1]
+    # It fails its test again: that is news, and so is the next pass
+    fails[0] = 2
+    for _ in range(4):
+        auto_update.main()
+    told += ["deploy.refused", "deploy", "deploy.refused"]
+    assert world.kinds() == told and not world.up_to_date()
     monkeypatch.setattr(auto_update, "_update_to", real)
     auto_update.main()
-    assert world.kinds() == ["deploy", "deploy.refused", "deploy"] and world.up_to_date()
+    assert world.kinds() == told and world.up_to_date()
 
 
 def test_a_commit_refused_before_it_was_announced(world, monkeypatch):

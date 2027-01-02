@@ -142,6 +142,13 @@ def _why_not_loading(remote_head):
     return None
 
 
+# The owner's last news about a commit must be true when it is installed. Two entries in the state say what it was:
+# "refused": it is not installed. "waiting": it will be, without another notice, as soon as git can.
+
+def _without_refusal(state):
+    return {k: v for k, v in state.items() if k not in ("refused", "waiting")}
+
+
 def _announce(local_head, remote_head):
     """Tell the owner about new code before any of it runs, the loading test included: it could stop the message.
 
@@ -154,22 +161,21 @@ def _announce(local_head, remote_head):
     if not security_alerts.flush(force=True):
         return False
     state = _read_state()
-    state.pop("refused", None)  # a refusal from here on is news again
-    _write_state({**state, "announced": remote_head})
+    _write_state({**_without_refusal(state), "announced": remote_head})  # a refusal from here on is news again
     return True
 
 
 def _take_back_refusal(remote_head):
     """A refused commit that passes a later try must not be installed while the owner's last news is that it isn't.
 
-    Once per commit. False when the message didn't get out; the update then waits for the next run."""
+    False when the message didn't get out; the update then waits for the next run."""
     state = _read_state()
-    if state.get("refused") != remote_head or state.get("taken_back") == remote_head:
+    if state.get("refused") != remote_head:
         return True
     security_alerts.record("deploy", f"{remote_head[:7]} was refused before, but passes now: it is being installed after all")
     if not security_alerts.flush(force=True):
         return False
-    _write_state({**state, "taken_back": remote_head})
+    _write_state(_without_refusal(state))
     return True
 
 
@@ -181,16 +187,25 @@ def _update_to(commit):
     return result.returncode == 0
 
 
-def _refuse(remote_head, why, tried=False):
-    """Once per commit, not every 30 minutes through the night."""
-    logger.error(f"Not updating to {remote_head[:7]}: {why}")
+def _tell_once(entry, remote_head, text):
+    """Once per commit, not every 30 minutes through the night; again only after other news about it."""
     state = _read_state()
-    if state.get("refused") != remote_head and security_alerts:
-        ran = "its code may have run in the loading test" if tried else "none of its code ran in this try"
-        # The reason comes last: it can be long, and a notice is cut off at the end.
-        security_alerts.record("deploy.refused", f"{remote_head[:7]} is not installed for now, the next try is in "
-                                                 f"30 minutes ({ran}): {why}")
-        _write_state({**state, "refused": remote_head})
+    if state.get(entry) != remote_head and security_alerts:
+        # The reason comes last in the text: it can be long, and a notice is cut off at the end.
+        security_alerts.record("deploy.refused", f"{remote_head[:7]} {text}")
+        _write_state({**_without_refusal(state), entry: remote_head})
+
+
+def _refuse(remote_head, why, tried=False):
+    logger.error(f"Not updating to {remote_head[:7]}: {why}")
+    ran = "its code may have run in the loading test" if tried else "none of its code ran in this try"
+    _tell_once("refused", remote_head, f"is not installed for now, the next try is in 30 minutes ({ran}): {why}")
+
+
+def _wait_for_git(remote_head):
+    logger.error(f"Not updating to {remote_head[:7]}: git could not install it")
+    _tell_once("waiting", remote_head, "passed its loading test, but git could not install it. It is tried every 30 minutes "
+                                       "and will be installed without another notice once git can")
 
 
 # ── Reboot ──────────────────────────────────────────────────────────────────
@@ -257,7 +272,7 @@ def main():
         return
 
     if not _update_to(remote_head):
-        _refuse(remote_head, "git could not install it", tried=True)
+        _wait_for_git(remote_head)
         return
 
     logger.info(f"Update applied successfully: {local_head[:7]} -> {remote_head[:7]}")
