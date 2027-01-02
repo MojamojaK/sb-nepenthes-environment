@@ -90,6 +90,23 @@ def test_mac_gone_and_back(cool, status):
     assert not cool.data("mac_queue.jsonl").exists()
 
 
+@pytest.mark.parametrize("outage_first", [False, True])
+def test_broken_settings_route_holds_up_no_readings(cool, outage_first):
+    cool.start().run(minutes=3)
+    cool.mac.config_status = 500
+    if outage_first:
+        cool.mac.status = 530
+        cool.run(minutes=4)
+        cool.mac.status = None
+    cool.run(minutes=6)
+    assert sent_all(cool) and not cool.data("mac_queue.jsonl").exists()
+    assert cool.log().count("No settings from the Mac server") == 1, "said once, not every minute"
+    cool.mac.config_status = None
+    cool.mac.settings = (9, document())
+    cool.run(minutes=3)
+    assert eventually(lambda: "settings.applied" in kinds(cool))
+
+
 def test_new_settings_are_used_kept_and_reported(cool):
     cool.start().run(minutes=2)
     assert not any(cool.world.on[c] for c in COOLERS)
