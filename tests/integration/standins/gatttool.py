@@ -5,12 +5,14 @@ Texts, colours and the way the prompt is drawn again are those of BlueZ 5.82 (at
 import os
 import sys
 import termios
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from clockfile import ClockFile  # noqa: E402
 from worldclient import World  # noqa: E402
 
 address = sys.argv[sys.argv.index("-b") + 1]
-world = World()
+world, clock = World(), ClockFile(os.environ["WORLD_CLOCK"])
 connected = False
 WRITE, READ = 0x0010, 0x000d
 DESCRIPTORS = [(0x0001, "00002800-0000-1000-8000-00805f9b34fb"), (0x000c, "00002803-0000-1000-8000-00805f9b34fb"),
@@ -34,9 +36,18 @@ def say(text):
     prompt()
 
 
+def stay_silent(polls):
+    """Lets the time pass once the program waits for the answer; earlier, its wait would only begin after that time."""
+    while clock.polls() == polls and os.getppid() != 1:
+        time.sleep(0.002)
+    world.ask("silence")
+
+
 prompt()
 for line in iter(sys.stdin.readline, ""):
+    before = clock.polls()
     sys.stdout.write(line)
+    sys.stdout.flush()  # the program reads this echo and then waits again
     words = line.split()
     if not words:
         prompt()
@@ -46,12 +57,16 @@ for line in iter(sys.stdin.readline, ""):
         if answer == "ok":
             connected = True
             say("Connection successful")
-        elif answer != "silent":
+        elif answer == "silent":
+            stay_silent(before)
+        else:
             say(f"\x1b[0;91mError: \x1b[0m{answer}")
     elif words[0] == "char-desc":
         if world.ask("describe", address=address)["answer"] == "ok":
             for handle, uuid in DESCRIPTORS:
                 say(f"handle: 0x{handle:04x}, uuid: {uuid}")
+        else:
+            stay_silent(before)
     elif words[0] == "char-write-cmd":
         assert int(words[1], 16) == WRITE, "written to the wrong handle"
         world.ask("write", address=address, value=words[2])

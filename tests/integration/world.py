@@ -189,16 +189,18 @@ class World:
             if fault == "refuses":
                 return {"answer": "connect error: Connection refused (111)"}
             if fault == "silent":
-                self.clock.advance(31)
                 return {"answer": "silent"}
             return {"answer": "ok"}
 
     def _describe(self, address):
         with self.change:
             if self.fault.get(self._plug(address)) == "hangs":
-                self.clock.advance(31)
                 return {"answer": "silent"}
             return {"answer": "ok"}
+
+    def _silence(self):
+        self.clock.advance(31)
+        return {}
 
     def _write(self, address, value):
         with self.change:
